@@ -1556,6 +1556,7 @@ export default {
   "Zinc": "Цинк",
   "asks for admin": "требуются права администратора",
   "borderless": "без рамки",
+  "Fullscreen": "Полный экран",
   "by Spoofzy": "от Spoofzy",
   "close browsers and overlays (Discord, GeForce Experience, RivaTuner)": "закройте браузеры и программы с оверлеями (Discord, GeForce Experience, RivaTuner)",
   "full": "полная",

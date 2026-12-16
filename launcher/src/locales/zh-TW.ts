@@ -1534,6 +1534,7 @@ export default {
   "and": "和",
   "asks for admin": "需要系統管理員權限",
   "borderless": "無邊框",
+  "Fullscreen": "全螢幕",
   "by Spoofzy": "作者：Spoofzy",
   "close browsers and overlays (Discord, GeForce Experience, RivaTuner)": "關閉瀏覽器和覆蓋層（Discord、GeForce Experience、RivaTuner）",
   "crouches,": "下蹲、",

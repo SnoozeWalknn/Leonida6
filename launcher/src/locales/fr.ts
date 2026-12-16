@@ -1538,6 +1538,7 @@ export default {
   "Zinc": "Zinc",
   "asks for admin": "nécessite les droits administrateur",
   "borderless": "sans bordure",
+  "Fullscreen": "Plein écran",
   "by Spoofzy": "par Spoofzy",
   "close browsers and overlays (Discord, GeForce Experience, RivaTuner)": "fermez les navigateurs et superpositions (Discord, GeForce Experience, RivaTuner)",
   "for smooth 60+ FPS on AMD and Intel GPUs.": "pour obtenir une fluidité supérieure à 60 images/s sur les GPU AMD et Intel.",

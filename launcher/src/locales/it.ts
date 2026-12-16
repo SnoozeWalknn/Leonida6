@@ -1308,6 +1308,7 @@ export default {
   "Zinc": "Zinco",
   "asks for admin": "richiede i permessi di amministratore",
   "borderless": "senza bordi",
+  "Fullscreen": "Schermo intero",
   "by Spoofzy": "di Spoofzy",
   "close browsers and overlays (Discord, GeForce Experience, RivaTuner)": "chiudi i browser e gli overlay (Discord, GeForce Experience, RivaTuner)",
   "full": "completo",

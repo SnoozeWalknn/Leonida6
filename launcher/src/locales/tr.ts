@@ -1308,6 +1308,7 @@ export default {
   "Zinc": "Çinko",
   "asks for admin": "yönetici izni ister",
   "borderless": "kenarlıksız",
+  "Fullscreen": "Tam ekran",
   "by Spoofzy": "Spoofzy tarafından",
   "close browsers and overlays (Discord, GeForce Experience, RivaTuner)": "tarayıcıları ve oyun içi katmanları (Discord, GeForce Experience, RivaTuner) kapatın",
   "full": "tam",

@@ -623,6 +623,7 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
   display_mode: [
     { value: 'default', label: 'Borderless', matches: ['default', 'borderless'] },
     { value: 'windowed', label: 'Windowed' },
+    { value: 'fullscreen', label: 'Fullscreen' },
   ],
   frame_rate: [
     { value: 'default', label: 'Auto' },

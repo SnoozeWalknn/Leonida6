@@ -1308,6 +1308,7 @@ export default {
   "Zinc": "زنك",
   "asks for admin": "يتطلب موافقة المسؤول",
   "borderless": "بلا حدود",
+  "Fullscreen": "ملء الشاشة",
   "by Spoofzy": "من تطوير Spoofzy",
   "close browsers and overlays (Discord, GeForce Experience, RivaTuner)": "أغلق المتصفحات وبرامج العرض فوق اللعبة (Discord وGeForce Experience وRivaTuner)",
   "full": "كامل",

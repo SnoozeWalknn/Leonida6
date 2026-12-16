@@ -16,7 +16,7 @@
 ### F10 In-Game Settings Menu
 Press **`F10`** anytime in-game to open the live overlay menu:
 
-- **Graphics & Fidelity:** Frame-rate cap, upscaler mode (FSR / DLSS / XeSS), sharpening, ray-tracing & shadow quality, LOD/texture streaming quality, and ultrawide framing.
+- **Graphics & Fidelity:** Window mode (Borderless, Windowed, or true exclusive Fullscreen), frame-rate cap, upscaler mode (FSR / DLSS / XeSS), sharpening, ray-tracing & shadow quality, LOD/texture streaming quality, and ultrawide framing.
 - **Picture and HDR & FX:** Live first-person / third-person FOV sliders (`F7` camera toggle, `F8` vehicle camera auto-center), motion blur, gamma, HDR picture settings, and Rain Fix.
 - **Auto Perf Alerts (`F11`):** A live limiter advisor that tells you what is holding the frame rate back.
 
