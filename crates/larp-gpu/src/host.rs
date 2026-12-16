@@ -15569,12 +15569,7 @@ static TEARING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 /// The swap chain's flags, at its making and at every resize (which must
 /// name them again).
 fn swap_chain_flags() -> DXGI_SWAP_CHAIN_FLAG {
-    let flags = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
-    if TEARING.load(Ordering::Relaxed) {
-        flags | DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING
-    } else {
-        flags
-    }
+    if TEARING.load(Ordering::Relaxed) { DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING } else { DXGI_SWAP_CHAIN_FLAG(0) }
 }
 
 /// The flags of a present at interval 0 ([`TEARING`]).
@@ -16365,6 +16360,8 @@ impl Host {
                 return None;
             }
         }
+        #[cfg(windows)]
+        leave_dxgi_fullscreen(&p.swap_chain);
         if (p.width, p.height, p.format) != (width, height, format) {
             // Presents sent ahead hold back buffers until they have run.
             settle_now(WHY_SYNC);
@@ -16572,8 +16569,6 @@ impl Host {
             {
                 let _zone = larp_tracy::zone!("swap chain Present");
                 let called = std::time::Instant::now();
-                #[cfg(windows)]
-                sync_dxgi_fullscreen(&p.swap_chain);
                 if xefg {
                     crate::xefg::before_present();
                 }
@@ -16939,56 +16934,29 @@ pub(crate) fn shown_dpi() -> Option<(u32, u32)> {
 static CHECK_FULLSCREEN: AtomicBool = AtomicBool::new(false);
 
 #[cfg(windows)]
-fn fullscreen_action(want_fullscreen: bool, is_fullscreen: bool) -> Option<bool> {
-    (want_fullscreen != is_fullscreen).then_some(want_fullscreen)
+fn exclusive_after_event(pending: &AtomicBool, query: impl FnOnce() -> Option<bool>) -> bool {
+    if !pending.load(Ordering::Relaxed) {
+        return false;
+    }
+    pending.store(false, Ordering::Relaxed);
+    query() == Some(true)
 }
 
 #[cfg(windows)]
-fn sync_dxgi_fullscreen(swap_chain: &IDXGISwapChain3) {
-    if !CHECK_FULLSCREEN.swap(false, Ordering::AcqRel) {
+fn leave_dxgi_fullscreen(swap_chain: &IDXGISwapChain3) {
+    let exclusive = exclusive_after_event(&CHECK_FULLSCREEN, || {
+        let mut full = windows::core::BOOL(0);
+        // SAFETY: a live swap chain and a writable BOOL. Request no output interface.
+        unsafe { swap_chain.GetFullscreenState(Some(&mut full), None) }.ok()?;
+        Some(full.as_bool())
+    });
+    if !exclusive {
         return;
     }
-    let want_fullscreen = WINDOW_MODE.load(Ordering::Acquire) == ASKED_FULLSCREEN;
-    let mut full = windows::core::BOOL(0);
-    // SAFETY: a live swap chain and a writable BOOL. Request no output interface.
-    let is_fullscreen = unsafe { swap_chain.GetFullscreenState(Some(&mut full), None) }
-        .ok()
-        .is_some_and(|_| full.as_bool());
-    let Some(enter) = fullscreen_action(want_fullscreen, is_fullscreen) else {
-        EXCLUSIVE.store(is_fullscreen, Ordering::Release);
-        return;
-    };
-    if enter {
-        // SAFETY: the presenter owns the swap chain; the output is the display it is on.
-        let entered = unsafe { swap_chain.GetContainingOutput() }
-            .and_then(|output| unsafe { swap_chain.SetFullscreenState(true, Some(&output)) });
-        match entered {
-            Ok(()) => {
-                EXCLUSIVE.store(true, Ordering::Release);
-                tracing::info!("display mode: entered DXGI exclusive fullscreen");
-            }
-            Err(e) => {
-                EXCLUSIVE.store(false, Ordering::Release);
-                tracing::warn!(error = %e, "display mode: could not enter DXGI exclusive fullscreen");
-            }
-        }
-    } else {
-        // SAFETY: the presenter owns the swap chain. Windowed mode takes no target.
-        match unsafe { swap_chain.SetFullscreenState(false, None) } {
-            Ok(()) => {
-                EXCLUSIVE.store(false, Ordering::Release);
-                // DXGI may restore the window to its pre-fullscreen size; fit
-                // the borderless window to its monitor again on the window thread.
-                let shown = SHOWN_IN.load(Ordering::Acquire);
-                if shown != 0 {
-                    post_refit(HWND(shown as *mut std::ffi::c_void));
-                }
-                tracing::info!("display mode: left DXGI exclusive fullscreen");
-            }
-            Err(e) => {
-                tracing::warn!(error = %e, "display mode: could not leave DXGI exclusive fullscreen");
-            }
-        }
+    // SAFETY: the presenter owns the swap chain. Windowed mode takes no target.
+    match unsafe { swap_chain.SetFullscreenState(false, None) } {
+        Ok(()) => tracing::info!("display mode: left DXGI exclusive fullscreen"),
+        Err(e) => tracing::warn!(error = %e, "display mode: could not leave DXGI exclusive fullscreen"),
     }
 }
 
@@ -17890,10 +17858,8 @@ impl DisplayMode {
 /// Display mode requested by settings (`ask_display_mode`): 0 none yet,
 /// 1 windowed, 2 borderless fullscreen, 3 exclusive fullscreen.
 static DISPLAY_ASKED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-/// The mode the window should be showing (read by the presenter thread).
+/// The mode the window should be showing.
 static WINDOW_MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-/// Whether DXGI reports the swap chain in exclusive fullscreen.
-static EXCLUSIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 const ASKED_WINDOWED: u8 = 1;
 const ASKED_BORDERLESS: u8 = 2;
 const ASKED_FULLSCREEN: u8 = 3;
@@ -17923,8 +17889,8 @@ pub fn display_mode_status() -> String {
         return String::new();
     }
     match WINDOW_MODE.load(Ordering::Acquire) {
-        ASKED_FULLSCREEN if EXCLUSIVE.load(Ordering::Acquire) => {
-            "now: fullscreen (exclusive)".to_owned()
+        ASKED_FULLSCREEN if WINDOWED.lock().unwrap_or_else(|e| e.into_inner()).is_some() => {
+            "now: fullscreen".to_owned()
         }
         ASKED_WINDOWED if WINDOWED.lock().unwrap_or_else(|e| e.into_inner()).is_none() => {
             "now: windowed".to_owned()
@@ -18284,9 +18250,17 @@ fn apply_display_mode(hwnd: HWND, mode: DisplayMode) {
     WINDOW_MODE.store(mode.code(), Ordering::Release);
     CHECK_FULLSCREEN.store(true, Ordering::Release);
     let applied = match mode {
-        DisplayMode::Windowed => restore_windowed(hwnd),
-        DisplayMode::Borderless => ensure_frameless(hwnd) && refit_borderless(hwnd),
-        DisplayMode::Fullscreen => ensure_frameless(hwnd) && fit_fullscreen(hwnd),
+        DisplayMode::Windowed => {
+            leave_fullscreen_display();
+            restore_windowed(hwnd)
+        }
+        DisplayMode::Borderless => {
+            leave_fullscreen_display();
+            ensure_frameless(hwnd) && refit_borderless(hwnd)
+        }
+        DisplayMode::Fullscreen => {
+            ensure_frameless(hwnd) && enter_fullscreen_display(hwnd) && fit_fullscreen(hwnd)
+        }
     };
     if applied {
         tracing::info!(?mode, "display mode: applied");
@@ -18369,9 +18343,124 @@ fn ensure_frameless(hwnd: HWND) -> bool {
     true
 }
 
-/// Sizes the frameless `hwnd` to the swap chain's dimensions on its monitor
-/// so DXGI's display mode switch matches the game's output resolution. On
-/// the window's thread.
+/// Saved desktop display mode before Fullscreen switched it.
+struct FullscreenDisplay {
+    device: [u16; 32],
+    original: windows::Win32::Graphics::Gdi::DEVMODEW,
+}
+
+// SAFETY: plain Win32 data, stored behind a mutex.
+unsafe impl Send for FullscreenDisplay {}
+
+static FULLSCREEN_DISPLAY: Mutex<Option<FullscreenDisplay>> = Mutex::new(None);
+
+/// Switches the game's monitor to the swap chain's resolution if it differs
+/// from the desktop, remembering the desktop mode for [`leave_fullscreen_display`].
+/// D3D12 has no exclusive full-screen mode on Windows 10+; this makes the
+/// same display-mode change that DXGI's fullscreen state would, while the
+/// borderless window keeps the picture full screen with full-screen optimisations.
+/// On the window's thread.
+fn enter_fullscreen_display(hwnd: HWND) -> bool {
+    let _dpi = PerMonitorDpiAwareness::enter();
+    use windows::Win32::Graphics::Gdi::{
+        CDS_FULLSCREEN, ChangeDisplaySettingsExW, DEVMODEW, DISP_CHANGE_SUCCESSFUL,
+        DM_PELSHEIGHT, DM_PELSWIDTH, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW, GetMonitorInfoW,
+        MONITOR_DEFAULTTONEAREST, MONITORINFO, MONITORINFOEXW, MonitorFromWindow,
+    };
+    // SAFETY: our caller's window; plain display queries on the window's thread.
+    unsafe {
+        let handle = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        let mut monitor = MONITORINFOEXW {
+            monitorInfo: MONITORINFO {
+                cbSize: size_of::<MONITORINFOEXW>() as u32,
+                ..Default::default()
+            },
+            szDevice: [0; 32],
+        };
+        if !GetMonitorInfoW(handle, &mut monitor as *mut _ as *mut MONITORINFO).as_bool() {
+            tracing::warn!("display mode: the window's monitor is not known");
+            return true;
+        }
+        let device = monitor.szDevice;
+        let mut current = DEVMODEW {
+            dmSize: size_of::<DEVMODEW>() as u16,
+            ..Default::default()
+        };
+        if !EnumDisplaySettingsW(
+            windows::core::PCWSTR(device.as_ptr()),
+            ENUM_CURRENT_SETTINGS,
+            &mut current,
+        )
+        .as_bool()
+        {
+            tracing::warn!("display mode: the monitor's current display mode is not known");
+            return true;
+        }
+        let packed = SWAPCHAIN_SIZE.load(Ordering::Acquire);
+        let (sw, sh) = ((packed >> 32) as u32, packed as u32);
+        if sw == 0 || sh == 0 || (current.dmPelsWidth == sw && current.dmPelsHeight == sh) {
+            return true;
+        }
+        let original = current;
+        let mut target = current;
+        target.dmPelsWidth = sw;
+        target.dmPelsHeight = sh;
+        target.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT;
+        let result = ChangeDisplaySettingsExW(
+            windows::core::PCWSTR(device.as_ptr()),
+            Some(&target),
+            None,
+            CDS_FULLSCREEN,
+            None,
+        );
+        if result == DISP_CHANGE_SUCCESSFUL {
+            *FULLSCREEN_DISPLAY.lock().unwrap_or_else(|e| e.into_inner()) =
+                Some(FullscreenDisplay { device, original });
+            tracing::info!(width = sw, height = sh, "display mode: switched display mode for fullscreen");
+        } else {
+            tracing::warn!(
+                code = result.0,
+                width = sw,
+                height = sh,
+                "display mode: the monitor has no matching mode; keeping the desktop resolution"
+            );
+        }
+        true
+    }
+}
+
+/// Restores the desktop display mode if Fullscreen changed it. Safe to
+/// call from any thread; called when the game ends too.
+pub fn restore_desktop_display() {
+    leave_fullscreen_display();
+}
+
+/// Restores the desktop display mode if Fullscreen changed it. On the window's thread.
+fn leave_fullscreen_display() {
+    let saved = FULLSCREEN_DISPLAY.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let Some(saved) = saved else {
+        return;
+    };
+    use windows::Win32::Graphics::Gdi::{CDS_TYPE, ChangeDisplaySettingsExW};
+    // SAFETY: restoring a mode captured from EnumDisplaySettingsW on this monitor.
+    let result = unsafe {
+        ChangeDisplaySettingsExW(
+            windows::core::PCWSTR(saved.device.as_ptr()),
+            Some(&saved.original),
+            None,
+            CDS_TYPE(0),
+            None,
+        )
+    };
+    if result == windows::Win32::Graphics::Gdi::DISP_CHANGE_SUCCESSFUL {
+        tracing::info!("display mode: restored the desktop display mode");
+    } else {
+        tracing::warn!(code = result.0, "display mode: could not restore the desktop display mode");
+    }
+}
+
+/// Sizes the frameless `hwnd` to its full monitor for Fullscreen. On the
+/// window's thread.
 fn fit_fullscreen(hwnd: HWND) -> bool {
     let _dpi = PerMonitorDpiAwareness::enter();
     use windows::Win32::Graphics::Gdi::{
@@ -18388,17 +18477,14 @@ fn fit_fullscreen(hwnd: HWND) -> bool {
             return false;
         }
         let m = monitor.rcMonitor;
-        let (mw, mh) = (m.right - m.left, m.bottom - m.top);
-        let packed = SWAPCHAIN_SIZE.load(Ordering::Acquire);
-        let (sw, sh) = ((packed >> 32) as i32, packed as i32);
-        let (w, h) = if sw > 0 && sh > 0 { (sw, sh) } else { (mw, mh) };
+        let (width, height) = (m.right - m.left, m.bottom - m.top);
         let _ = SetWindowPos(
             hwnd,
-            Some(HWND_NOTOPMOST),
-            m.left + (mw - w) / 2,
-            m.top + (mh - h) / 2,
-            w,
-            h,
+            None,
+            m.left,
+            m.top,
+            width,
+            height,
             SWP_NOOWNERZORDER | SWP_FRAMECHANGED,
         );
         let mut windowed = WINDOWED.lock().unwrap_or_else(|e| e.into_inner());
@@ -18407,7 +18493,7 @@ fn fit_fullscreen(hwnd: HWND) -> bool {
             w_state.letterboxed = false;
             w_state.monitor = handle.0 as isize;
         }
-        tracing::info!(width = w, height = h, "display mode: exclusive fullscreen window sized");
+        tracing::info!(width, height, "display mode: fullscreen window sized");
         true
     }
 }
@@ -19760,12 +19846,15 @@ mod borderless_tests {
 
     #[cfg(windows)]
     #[test]
-    fn fullscreen_sync_only_switches_when_dxgi_state_differs() {
-        use super::fullscreen_action;
-        assert_eq!(fullscreen_action(false, false), None);
-        assert_eq!(fullscreen_action(true, true), None);
-        assert_eq!(fullscreen_action(true, false), Some(true));
-        assert_eq!(fullscreen_action(false, true), Some(false));
+    fn dxgi_recovery_queries_once_per_event_and_requires_exclusive_mode() {
+        use super::{AtomicBool, Ordering, exclusive_after_event};
+        let pending = AtomicBool::new(false);
+        for state in [None, Some(false), Some(true)] {
+            assert!(!exclusive_after_event(&pending, || panic!("unexpected DXGI query")));
+            pending.store(true, Ordering::Relaxed);
+            assert_eq!(exclusive_after_event(&pending, || state), state == Some(true));
+            assert!(!pending.load(Ordering::Relaxed));
+        }
     }
 
     #[test]

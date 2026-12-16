@@ -80,7 +80,9 @@ pub enum Target {
     /// [`size`]'s.
     OutputSize { width_at: usize, height_at: usize },
     /// How the presentation window is shown (`larp_gpu::ask_display_mode`):
-    /// 0 windowed, 1 borderless fullscreen (default), 2 exclusive fullscreen.
+    /// 0 windowed, 1 borderless fullscreen (default), 2 fullscreen (switches
+    /// the monitor to the game's resolution with Windows full-screen
+    /// optimisations; D3D12 has no exclusive full-screen mode).
     /// Alt+Enter toggles windowed against the current frameless mode.
     DisplayMode,
     /// HDR10 output (`larp_gpu::hdr::ask_hdr`): 0 off (SDR), 1 on (HDR10).
@@ -574,7 +576,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "display_mode",
         page: Page::Picture,
         label: "Window mode",
-        about: "Borderless: fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed: standard movable window with a frame. Fullscreen: exclusive fullscreen, switching the display mode to the game's resolution. Alt+Enter toggles windowed while playing.",
+        about: "Borderless: fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed: standard movable window with a frame. Fullscreen: switches the monitor to the game's resolution with Windows full-screen optimisations. Alt+Enter toggles windowed while playing.",
         target: Target::DisplayMode,
         choices: &[c("borderless", 1.0), c("windowed", 0.0), c("fullscreen", 2.0)],
         when: When::Now,
