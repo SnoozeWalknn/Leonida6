@@ -3,7 +3,7 @@
 ## v1.0.1
 
 - **8 GB / low-VRAM cards:** idle DLSS Super Resolution memory is released under Ray Reconstruction on GPUs with 10 GiB or less, GPU memory guards, and pressure-gated VRAM alerts with context-aware hints (180 s cooldown).
-- **Launcher:** GPU architecture detection, a live VRAM fit bar with warning badges, and one-click **Trim-to-fit / Undo**.
+- **Launcher:** GPU architecture detection, a live VRAM fit bar with warning badges, and one-click **Trim-to-fit / Undo**. Royal purple default theme, **By Spoofzy** credit, and the Fluxer / Ko-fi cards removed.
 - **Performance:** CPU prep and frame-pacing overhaul, fixed driving texture-streaming stalls, safer SMT/hybrid CPU audio placement, a startup warm-up of the NVIDIA shader cache, and bounded in-world shader waits.
 - **F10:** Picture is split into **Picture** and **HDR & FX**, with HDR picture settings, live HUD brightness, Rain Fix, and **Auto Perf Alerts** (F11) with a live limiter advisor. The frame-rate advisor knows F10's 240 FPS cap.
 - **Mouse & keyboard:** new native **Melee** action (`Melee = R`) that triggers the game's light melee attack on foot whatever the controller layout. The X key no longer jumps on foot (Space does); while aiming it swaps shoulders, and in vehicles it still answers X prompts.
