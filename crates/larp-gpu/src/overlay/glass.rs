@@ -48,6 +48,18 @@ pub(crate) struct Hud {
     /// Host pipelines made and loaded, and (made now, queued) while any is.
     pub(crate) pipelines: u64,
     pub(crate) compiling: Option<(u64, u64)>,
+    /// What limits the frame rate (`super::advisor`); in the simple layout
+    /// only a memory problem.
+    pub(crate) limiter: Option<Limiter>,
+}
+
+/// The advisor's limiter: its figure, the tone it is said in, and what
+/// helps.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Limiter {
+    pub(crate) figure: String,
+    pub(crate) tone: super::Tone,
+    pub(crate) tip: Option<&'static str>,
 }
 
 /// The card's memory (bytes).
@@ -518,6 +530,22 @@ impl Layout<'_> {
         }
     }
 
+    /// The limiter's row, and under it what helps, dim.
+    fn limiter(&mut self, limiter: &Limiter) {
+        let colour = match limiter.tone {
+            super::Tone::Rgb(c) => from_bytes(c),
+            super::Tone::Fixed | super::Tone::Later => WARN,
+            super::Tone::Dim => DIM,
+            _ => WHITE,
+        };
+        let runs = vec![run(limiter.figure.clone(), self.value(colour))];
+        self.row("Limiter", &runs);
+        if let Some(tip) = limiter.tip {
+            let runs = vec![run(tip, self.value(DIM))];
+            self.row("", &runs);
+        }
+    }
+
     fn body(&mut self, hud: &Hud) {
         self.y += self.u(10.0 * self.k);
         self.header(hud);
@@ -541,6 +569,9 @@ impl Layout<'_> {
                 let runs = render(self);
                 self.row("Render", &runs);
             }
+            if let Some(limiter) = &hud.limiter {
+                self.limiter(limiter);
+            }
             self.y += self.u(12.0 * self.k);
             return;
         }
@@ -562,6 +593,9 @@ impl Layout<'_> {
                     self.row(label, &runs);
                 }
             }
+        }
+        if let Some(limiter) = &hud.limiter {
+            self.limiter(limiter);
         }
         self.divider();
         if let Some([busy, copied]) = hud.gpu {
@@ -814,6 +848,14 @@ float4 texel(float4 at : SV_Position) : SV_Target {
         glass: [f32; 4],
         radius: f32,
         blur: f32,
+    }
+
+    impl Ready {
+        /// The picture's width and height, laid from the back buffer's top
+        /// left corner.
+        pub(in crate::overlay) fn size(&self) -> [u32; 2] {
+            [self.width, self.height]
+        }
     }
 
     pub(in crate::overlay) fn upload(host: &crate::host::Host, drawn: &Drawn) -> Option<Ready> {

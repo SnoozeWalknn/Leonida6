@@ -37,6 +37,7 @@ pub const ACTION_KEYS: &[&str] = &[
     "SwitchShoulder",
     "Dive",
     "VehicleAim",
+    "Melee",
     "Horn",
     "Handbrake",
     "AircraftYawLeft",
@@ -59,6 +60,7 @@ pub const SINGLE_KEY_ACTIONS: &[&str] = &[
     "SwitchShoulder",
     "Dive",
     "VehicleAim",
+    "Melee",
     "Horn",
     "Handbrake",
     "AircraftYawLeft",
@@ -75,6 +77,7 @@ const BACKFILL_ACTIONS: &[&str] = &[
     "SwitchShoulder",
     "Dive",
     "VehicleAim",
+    "Melee",
     "Horn",
     "Handbrake",
     "AircraftYawLeft",
@@ -153,6 +156,9 @@ impl Default for Bindings {
             ("SwitchShoulder", &["X"][..]),
             ("Dive", &["Ctrl"][..]),
             ("VehicleAim", &["Mouse2"][..]),
+            // R is also B (reload, and melee on the Classic layout). The game
+            // picks the on-foot action by context.
+            ("Melee", &["R"][..]),
             ("Horn", &["N"][..]),
             ("Handbrake", &["Space"][..]),
             ("AircraftYawLeft", &["Q"][..]),
@@ -755,6 +761,7 @@ pub fn format_ini(b: &Bindings) -> String {
         "SwitchShoulder",
         "Dive",
         "VehicleAim",
+        "Melee",
         "Horn",
         "Handbrake",
         "AircraftYawLeft",
@@ -866,8 +873,10 @@ fn write_bindings(path: &Path, clean: Bindings, extras: &str, expected: Option<&
     let staged = settings::stage_write(path, ini.as_bytes())?;
     if let Some(expected) = expected {
         // F10 writes from another process, outside the launcher's settings lock.
-        ensure!(read(path)?.as_deref().map(digest).as_deref() == Some(expected), CHANGED);
-        staged.persist(path).with_context(|| format!("Replacing {}", path.display()))?;
+        settings::persist_staged(staged, path, || {
+            ensure!(read(path)?.as_deref().map(digest).as_deref() == Some(expected), CHANGED);
+            Ok(())
+        })?;
     } else if let Err(error) = staged.persist_noclobber(path) {
         ensure!(error.error.kind() != std::io::ErrorKind::AlreadyExists && !path.is_file(), CHANGED);
         return Err(error).with_context(|| format!("Creating {}", path.display()));
@@ -955,7 +964,7 @@ mod tests {
     #[test]
     fn legacy_auto_layout_compares_keys_after_backfill_and_respects_explicit_choices() {
         let legacy = format_ini(&Bindings::default()).lines()
-            .filter(|line| !["AutoPadLayout", "Horn", "AircraftPitch", "AircraftGear"]
+            .filter(|line| !["AutoPadLayout", "Melee", "Horn", "AircraftPitch", "AircraftGear"]
                 .iter().any(|name| line.starts_with(name)))
             .collect::<Vec<_>>().join("\n");
         let stock = legacy.replace("Shift, Enter", "0x10, Return").replace("Ctrl", "Control")
@@ -1075,6 +1084,18 @@ mod tests {
     }
 
     #[test]
+    fn melee_is_a_native_single_key_action_that_legacy_files_gain() {
+        let def = Bindings::default();
+        assert_eq!(def.keys["Melee"], ["R"]);
+        let text = format_ini(&def);
+        assert!(text.contains("\nVehicleAim = Mouse2\nMelee = R\nHorn = N\nHandbrake = Space\n"), "{text}");
+        assert_eq!(parse("B = R, Backspace").unwrap().keys["Melee"], ["R"]);
+        assert_eq!(parse("melee = F\nMelee = G").unwrap().keys["Melee"], ["G"]);
+        assert!(parse("B = R\nMelee = none").unwrap().keys["Melee"].is_empty());
+        assert!(SINGLE_KEY_ACTIONS.contains(&"Melee"));
+    }
+
+    #[test]
     fn legacy_focus_does_not_take_an_existing_key() {
         // The game reads a file that has actions but no Focus line as
         // Focus = CapsLock only (crates/larp-hle gameinput/mnk.rs
@@ -1103,6 +1124,7 @@ mod tests {
         assert!(parsed.native_actions);
         assert!(parsed.keyboard_driving);
         assert_eq!(parsed.keys["Headlights"], vec!["H"]);
+        assert_eq!(parsed.keys["Melee"], vec!["R"]);
         assert_eq!(parsed.keys["Horn"], vec!["N"]);
         assert_eq!(parsed.keys["Focus"], vec!["CapsLock", "Mouse4"]);
     }

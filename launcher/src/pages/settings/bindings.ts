@@ -13,7 +13,7 @@ export const defaultKeys: Bindings['keys'] = {
   RT: ['Mouse1'], LT: ['Mouse2'], A: ['Shift', 'Enter'], B: ['R', 'Backspace'],
   X: ['Space', 'X'], Y: ['F'], LB: ['Tab'], RB: ['Q', 'Mouse5'], LS: ['Ctrl'], RS: ['C', 'Mouse3'],
   Menu: ['Esc'], View: ['V'], DpadUp: ['Up'], DpadDown: ['Down'], DpadLeft: ['Left'], DpadRight: ['E', 'Right'],
-  Headlights: ['H'], QuickThrow: ['G'], SwitchShoulder: ['X'], Dive: ['Ctrl'], VehicleAim: ['Mouse2'],
+  Headlights: ['H'], QuickThrow: ['G'], SwitchShoulder: ['X'], Dive: ['Ctrl'], VehicleAim: ['Mouse2'], Melee: ['R'],
   Horn: ['N'], Handbrake: ['Space'], AircraftYawLeft: ['Q'], AircraftYawRight: ['E'],
   AircraftPitchForward: ['Shift'], AircraftPitchBack: ['Ctrl'], AircraftGear: ['G'], Focus: ['CapsLock', 'Mouse4'],
   RightStickMouse: ['Alt'], LookUp: ['I'], LookDown: ['K'], LookLeft: ['J'], LookRight: ['L'],
@@ -46,10 +46,21 @@ export const actionContexts: Record<string, string[]> = {
   X: ['foot', 'boat'], Y: movement, LB: gameplay, RB: gameplay, LS: onFoot, RS: gameplay,
   Menu: [...movement, 'menu'], View: movement, DpadUp: navigation, DpadDown: navigation,
   DpadLeft: navigation, DpadRight: navigation,
-  Headlights: driving, QuickThrow: onFoot, SwitchShoulder: ['aim'], Dive: ['swim'], VehicleAim: driving,
+  Headlights: driving, QuickThrow: onFoot, SwitchShoulder: ['aim'], Dive: ['swim'], VehicleAim: driving, Melee: onFoot,
   Horn: driving, Handbrake: ['vehicle'], AircraftYawLeft: ['aircraft'], AircraftYawRight: ['aircraft'],
   AircraftPitchForward: ['aircraft'], AircraftPitchBack: ['aircraft'], AircraftGear: ['aircraft'],
   Focus: gameplay, RightStickMouse: ['stick'], LookUp: ['stick'], LookDown: ['stick'], LookLeft: ['stick'], LookRight: ['stick'],
+}
+
+// Pairs the runtime resolves itself when they share a key, in these contexts only.
+const sharedKeyContexts: [string, string, string[]][] = [
+  // Native melee is B's on-foot melee. The game picks reload or a strike by context.
+  ['Melee', 'B', onFoot],
+]
+
+function shared(a: string, b: string, context: string): boolean {
+  return sharedKeyContexts.some(([x, y, contexts]) =>
+    ((x === a && y === b) || (x === b && y === a)) && contexts.includes(context))
 }
 
 // The backend canonicalizes spelling but preserves hexadecimal virtual keys.
@@ -81,7 +92,7 @@ export function bindingConflicts(keys: Bindings['keys'], single: string[]): Map<
   for (const slot of slots) {
     const others = slots.filter(other => other.action !== slot.action &&
       slot.keys.some(code => other.keys.includes(code)) &&
-      slot.contexts.some(ctx => other.contexts.includes(ctx)))
+      slot.contexts.some(ctx => other.contexts.includes(ctx) && !shared(slot.action, other.action, ctx)))
     if (!others.length) continue
     const conflicts = result.get(slot.action) ?? []
     conflicts.push({ index: slot.index, others: [...new Set(others.map(o => o.action))] })

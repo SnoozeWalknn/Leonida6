@@ -8,8 +8,9 @@
 //! busy the processors are (this process and the whole PC), the
 //! process's and the card's memory (VRAM use, streaming target and DXGI
 //! budget), what of the card's memory each of the layer's
-//! pools holds (`crate::hostmem`), and the host pipelines made and being
-//! made. Toggled with F9 (`larp_hle`'s
+//! pools holds (`crate::hostmem`), the host pipelines made and being
+//! made, and what limits the frame rate (`super::advisor`; in the simple
+//! panel only a memory problem). Toggled with F9 (`larp_hle`'s
 //! gameinput), shown from the start with `LARP_PERF_OVERLAY=1`. The
 //! settings menu, in the middle, shows beside it.
 //!
@@ -58,6 +59,11 @@ fn toggles() -> u32 {
     TOGGLES.load(Ordering::Acquire)
 }
 
+/// Whether the panel shows (simple or full).
+pub(super) fn panel_open() -> bool {
+    Size::of(toggles()) != Size::Off
+}
+
 /// Cycles the performance overlay: Off -> Simple -> Full -> Off.
 pub fn toggle() {
     toggles();
@@ -103,9 +109,17 @@ static BUSY: AtomicU32 = AtomicU32::new(u32::MAX);
 static COPIED: AtomicU32 = AtomicU32::new(u32::MAX);
 
 /// The frame line's figures of the second just counted (`host`'s meter).
+/// Starts the advisor's worker the first time.
 pub(crate) fn second(busy_percent: f64, copied_mb: f64) {
     BUSY.store((busy_percent as f32).to_bits(), Ordering::Relaxed);
     COPIED.store((copied_mb as f32).to_bits(), Ordering::Relaxed);
+    super::advisor::start();
+}
+
+/// The card's busy share of the last second, percent; `None` before the
+/// first.
+pub(super) fn gpu_busy() -> Option<f32> {
+    Some(f32::from_bits(BUSY.load(Ordering::Relaxed))).filter(|b| !b.is_nan())
 }
 
 /// Thread IDs and kernel + user times from a Windows x64 SystemProcessInformation snapshot.
@@ -339,7 +353,7 @@ mod sampler {
     use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
     use std::time::{Duration, Instant};
 
-    use super::super::glass::{Card, Hud, Ready};
+    use super::super::glass::{Card, Hud, Limiter, Ready};
     use super::super::{CornerOutput, Place as OverlayPlace, mark_shown, prepare_glass};
     use crate::hostmem::{Place, Pool};
     use super::{BUSY, COPIED, Ordering, PRESENTS, Size, TOGGLES, toggles};
@@ -453,10 +467,13 @@ mod sampler {
         if work.output == Some(output) {
             return work.drawn.clone();
         }
-        work.output = Some(output);
-        let previous = work.drawn.take();
+        let previous_output = work.output.replace(output);
         work.changed = true;
         WAKE.notify_one();
+        if previous_output.is_some_and(|old| old.only_white_changed(output)) {
+            return work.drawn.clone();
+        }
+        let previous = work.drawn.take();
         drop(work);
         drop(previous);
         None
@@ -529,8 +546,9 @@ mod sampler {
     }
 
     /// One of the title's frames reached the host's present (on either
-    /// path).
+    /// path). Hidden, this is a counter add and one atomic read.
     pub(crate) fn frame() {
+        super::super::advisor::frame();
         if Size::of(toggles()) == Size::Off {
             return;
         }
@@ -652,13 +670,15 @@ mod sampler {
                 (n, sum) = (n + 1, sum + ms);
             }
             let rate = (n > 0).then(|| (n as f32 * 1000.0 / sum, sum / n as f32));
+            let full = Size::of(self.toggles) == Size::Full;
             let mut hud = Hud {
-                full: Size::of(self.toggles) == Size::Full,
+                full,
                 rate,
                 shown,
                 times: self.times.iter().copied().collect(),
                 render: crate::dlss::dispatch_sizes(),
                 lows: super::frame_lows(self.minute.iter().copied()),
+                limiter: limiter(super::super::advisor::latest(), full),
                 ..Hud::default()
             };
             // One more than half again as long as the median is a hitch.
@@ -698,15 +718,31 @@ mod sampler {
         }
     }
 
-    /// Reflex 2 Frame Warp's rows: label, value, whether it warns.
+    /// What limits the frame rate (`super::super::advisor`) as the panel
+    /// says it: the figure, and under it what helps. The simple panel stays
+    /// small: only a memory problem.
+    fn limiter(d: Option<super::super::advisor::Diagnosis>, full: bool) -> Option<Limiter> {
+        d.filter(|d| full || d.is_memory()).map(|d| Limiter { figure: d.short(), tone: d.tone(), tip: d.tip() })
+    }
+
+    /// Reflex 2 Frame Warp's rows: label, value, whether it warns. A blocked
+    /// or failed warp says why; only a mouse being learned says calibrating.
     fn framewarp_rows(fw: crate::framewarp::OverlayStats) -> Vec<(&'static str, String, bool)> {
-        if fw.missing_dll {
-            return vec![("frame warp", "no latewarp DLL".into(), true)];
+        use crate::framewarp::WarpState;
+        let blocked = match fw.state {
+            WarpState::MissingDll => Some(("no latewarp DLL", true)),
+            WarpState::NgxFailed => Some(("NGX failed", true)),
+            WarpState::BlockedByFg if !fw.with_fg => Some(("off with FG (env)", false)),
+            WarpState::BlockedByFg => Some(("FG unsupported", true)),
+            WarpState::FieldRefused => Some(("field refused", true)),
+            WarpState::Stretched => Some(("off: stretched", false)),
+            WarpState::CalibratingMouse => Some(("calibrating mouse", false)),
+            WarpState::Ready | WarpState::Active => None,
+        };
+        if let Some((text, warns)) = blocked {
+            return vec![("frame warp", text.into(), warns)];
         }
-        if !fw.trusted {
-            return vec![("frame warp", "calibrating".into(), false)];
-        }
-        if fw.backend == 0 && fw.warped_frames == 0 {
+        if fw.state == WarpState::Ready {
             return vec![("frame warp", "Reflex 2 ready".into(), false)];
         }
         let gpu_ms = fw.gpu_us as f64 / 1000.0;
@@ -720,6 +756,7 @@ mod sampler {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use crate::framewarp::{OverlayStats, WarpState};
 
         #[test]
         fn headline_uses_a_second_even_when_the_graph_holds_less() {
@@ -736,6 +773,60 @@ mod sampler {
             s.minute = VecDeque::from([20.0, 30.0]);
             s.times.clone_from(&s.minute);
             assert_eq!(format!("{:.0}", s.hud().rate.unwrap().0), "40");
+        }
+
+        #[test]
+        fn the_simple_panel_shows_only_a_memory_limiter() {
+            use super::super::super::advisor::{Diagnosis, GpuFix, Usage, VramFix};
+            let cases = [
+                Diagnosis::Measuring,
+                Diagnosis::VramFull {
+                    usage: Some(Usage { used: 9999 << 30, budget: 9999 << 30 }),
+                    fix: VramFix::NeuralRendering,
+                },
+                Diagnosis::VramFull { usage: None, fix: VramFix::TextureDetail },
+                Diagnosis::LowMemory { left: 1 << 30, shared: true },
+                Diagnosis::CompilingShaders { left: u64::MAX },
+                Diagnosis::FrameCap { cap: 240 },
+                Diagnosis::GpuBound { busy: 100.0, fix: GpuFix::NeuralRendering },
+                Diagnosis::CpuBound { busy: 54.0, frame_generation: false },
+            ];
+            for d in cases {
+                let full = limiter(Some(d), true).expect("the full panel shows every limiter");
+                assert_eq!((full.figure, full.tip), (d.short(), d.tip()), "{d:?}");
+                assert_eq!(limiter(Some(d), false).is_some(), d.is_memory(), "{d:?}");
+            }
+            assert_eq!(limiter(None, true), None);
+        }
+
+        #[test]
+        fn framewarp_overlay_rows_say_why() {
+            let base = OverlayStats {
+                state: WarpState::Ready,
+                with_fg: true,
+                gpu_us: 0,
+                age_ms: 0.0,
+                warp_deg: 0.0,
+            };
+            let mut cases = vec![
+                OverlayStats { state: WarpState::Active, gpu_us: 120, age_ms: 21.6, warp_deg: 1.4, ..base },
+                OverlayStats { state: WarpState::Active, gpu_us: 99_999, age_ms: 100.0, warp_deg: 15.0, ..base },
+                OverlayStats { state: WarpState::Ready, gpu_us: 120, age_ms: 21.6, warp_deg: 1.4, ..base },
+                OverlayStats { with_fg: false, state: WarpState::BlockedByFg, ..base },
+            ];
+            cases.extend((0..8).map(|v| OverlayStats { state: WarpState::from_u8(v), ..base }));
+            for stats in cases {
+                let rows = framewarp_rows(stats);
+                assert!(!rows.is_empty());
+                // Only an uncalibrated mouse may claim calibration.
+                let calibrating = rows.iter().any(|(_, value, _)| value.contains("calibrating"));
+                assert_eq!(calibrating, stats.state == WarpState::CalibratingMouse, "{:?}", stats.state);
+                // Warp metrics only while actively warping; Ready always shows Ready.
+                assert_eq!(rows.len() > 1, stats.state == WarpState::Active, "{:?}", stats.state);
+                if stats.state == WarpState::Ready {
+                    assert_eq!(rows[0].1, "Reflex 2 ready");
+                }
+            }
         }
     }
 }
