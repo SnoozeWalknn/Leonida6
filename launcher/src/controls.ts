@@ -403,8 +403,6 @@ export const keybindGroups: KeybindGroupMeta[] = [
       { key: 'Dive', label: 'Dive Underwater', pad: 'Native action', description: 'Dives underwater while swimming (Ctrl by default).' },
       { key: 'VehicleAim', label: 'Drive-By Aim', pad: 'Native action', description: 'Aims from cars and boats without braking or opening the Weapon Wheel (RMB by default).' },
       { key: 'Melee', label: 'Melee Attack', pad: 'Native action', description: 'Light melee attack (punch, kick or weapon strike) on foot (R by default).' },
-      { key: 'Block', label: 'Melee Block / Counter (Native)', pad: 'Native action', description: 'Hold to raise your guard and counter a hit while unarmed on foot (INPUT_MELEE_BLOCK / INPUT_MELEE_COUNTER; requires NativeActions=1).' },
-      { key: 'VehicleMelee', label: 'Vehicle Melee / Door Swing (Native)', pad: 'Native action', description: 'In a vehicle, swing the car door open or kick from a bike to hit someone (INPUT_VEHICLE_MELEE; requires NativeActions=1).' },
       { key: 'Focus', label: 'Focus / Special Ability', pad: 'LS+RS', description: 'Single-button Focus / Special trigger (CapsLock or Mouse4 by default).' },
     ],
   },

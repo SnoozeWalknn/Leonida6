@@ -55,53 +55,136 @@ Press **`F10`** anytime in-game to open the live overlay menu:
 
 ## Keyboard & Mouse Controls
 
-The default layout follows GTA V on PC. Every key can be changed live in **F10 → Controls** or by editing `bindings.ini` next to `leonida6.exe` (several keys can share one action, separated by commas).
+Every Xbox controller button, trigger and stick has a key, so each action in the game's controller manual works on keyboard and mouse. The keys follow the game's own controller layout automatically. Change any of them live in **F10 → Controls** or in `bindings.ini` next to `leonida6.exe` (several keys can share one action, separated by commas).
+
+Names below are Xbox buttons. A button marked "hold" is held down, and `+` means hold the first and press the second.
+
+### Everywhere
+
+| Xbox | Keyboard & mouse |
+| :--- | :--- |
+| Map (View) | `V` |
+| Pause (Menu) | `Esc` or `P` |
+| Show HUD & objective (D-Pad Down); Quick Navigation (hold) | `Down arrow` |
+| Phone (D-Pad Up); WAiNK app (hold) | `Up arrow` |
+| Radio change station (D-Pad Left); Radio menu (hold) | `Left arrow` |
+| Partner menu (D-Pad Right hold) | `E` or `Right arrow` |
+| Switch character (D-Pad Right hold + RB) | `E` + `Q` |
+| Hand over the wheel (D-Pad Right hold + A) | `E` + `Space` |
+| Look / turn camera (Right Stick) | Mouse |
+| Look behind (R3 hold) | `C` or `Middle click` |
+| Weapon wheel (LB hold) | `Tab` |
+| Focus (L3 + R3) | `Caps Lock` or `Mouse4` |
+| Inspect surroundings (LT + R3) | `Right click` + `C` |
+| Shoot on foot and swimming (RT) | `Left click` |
+| Shoot in vehicles, aircraft, bicycles and parachute (RB) | `Left click` in a vehicle, otherwise `Q` or `Mouse5` |
 
 ### On foot
 
-| Key | Action |
+| Xbox | Keyboard & mouse |
 | :--- | :--- |
-| `W` `A` `S` `D` / Mouse | Move / look |
-| `Left click` / `Right click` | Fire / aim |
-| `Shift` | Sprint |
-| `Space` | Jump |
-| `Ctrl` | Crouch / stealth |
-| `C` or `Middle click` | Look behind |
-| `Q` (or `Mouse5`) | Take cover |
-| `Tab` / `Scroll wheel` | Weapon wheel / switch weapon |
-| `R` | Reload / melee attack |
-| `B` | Block / counter |
-| `F` | Enter or exit a vehicle |
-| `E` or `Right arrow` | Interact / open doors |
-| `G` | Throw grenade |
-| `X` | Swap aiming shoulder |
-| `Z` | Walk slowly (hold) |
-| `V` | View / camera |
-| `Esc` / `P` | Pause menu / pause |
+| Move (Left Stick) | `W` `A` `S` `D` |
+| Run (L3 click) | `Shift` |
+| Jump, climb, slide over hood, move around a corner (A) | `Space` |
+| Crouch, rest / sit, reject a phone call (B) | `Ctrl` |
+| Lean on a wall (R3 click) | `C` or `Middle click` |
+| Take cover / leave cover (RB) | `Q` or `Mouse5` |
+| Interact: doors, items, vehicles (Y) | `F` |
+| Interact with people, whistle (LT hold) | `Right click` (hold) |
+| Check engine (LB) | `Tab` |
+| Scan vehicle, push a jet ski (RB hold) | `Q` (hold) |
+| Shove vehicle, clear out trunk (X hold) | `R` (hold) |
+| Flip an overturned vehicle (L3, then X hold) | `Shift`, then `R` (hold) |
+| Flip the bird (LT hold + RB hold) | `Right click` + `Q` |
+| Flick cigarette (LT hold + RT) | `Right click` + `Left click` |
+| Grab an enemy (RT hold); throw an object (RT) | `Left click` |
+| Stealth takedown (X tap) | `R` |
 
-### In a vehicle
+### Aiming
 
-| Key | Action |
+| Xbox | Keyboard & mouse |
 | :--- | :--- |
-| `W` `A` `S` `D` | Accelerate, steer, brake / reverse |
-| `Space` | Handbrake |
-| `N` | Horn (rebindable, for example to `E` in **F10 → Controls**) |
-| `H` | Headlights |
-| `Q` (hold) | Radio wheel / vehicle menu |
-| `Left arrow` / `Right arrow` | Radio wheel / next station |
-| `T` | Swing the car door or kick from a bike |
-| `Right click` | Aim from the vehicle |
-| `F` | Exit |
+| Aim (LT hold) | `Right click` |
+| Zoom / throw path (R3 click) | `Middle click` or `C` |
+| Zoom scope in / out (D-Pad Up / Down) | `Up arrow` / `Down arrow` |
+| Switch shoulder (D-Pad Left) | `Left arrow`, or `X` without jumping |
+| Detonate explosives (D-Pad Right) | `Right arrow` or `E` |
+| Quick swap weapon (Y) | `F` |
+| Quick throw (RB hold) | `Q` (hold) or `G` |
+| Crouch (B) | `Ctrl` |
+| Holster weapon (LB) | `Tab` |
+| Aim grenade / explosive (LT hold); throw (RT); pull the pin (RT hold) | `Right click`; `Left click`; `Left click` (hold) |
 
-### Aircraft
+### Melee
 
-| Key | Action |
+Hold **Right click** to lock on, as you do with LT on the controller.
+
+| Xbox | Keyboard & mouse |
 | :--- | :--- |
-| `Shift` / `Ctrl` | Pitch forward / back |
-| `Q` / `E` | Yaw left / right |
-| `G` | Landing gear |
+| Lock-on / strafe (LT hold) | `Right click` (hold) |
+| Punch / kick (X); heavy attack (X hold) | `R`; `R` (hold) |
+| Grapple (RT hold) | `Left click` (hold) |
+| Follow-up, vulnerable position, chokehold (X) | `R` |
+| Block (A hold); counter / dodge (A) | `Space` (hold); `Space` just before the hit lands |
 
-More flight keys (throttle, roll, fire) and every other binding are listed under **F10 → Controls**.
+### Cars, motorcycles, bicycles and boats
+
+| Xbox | Keyboard & mouse |
+| :--- | :--- |
+| Turn (Left Stick) | `A` `D` |
+| Accelerate / pedal (RT) | `W` |
+| Brake / reverse (LT) | `S` |
+| Handbrake (A); bicycle sprint (A) | `Space` |
+| Horn / nitrous (L3 click); bicycle bell | `N` (or `E` if you rebind `Horn`) |
+| Headlights, bicycle bunnyhop (B); duck (B hold) | `R`; `R` (hold) |
+| Wheelie / stoppie (Left Stick Up / Down) | `Shift` / `Ctrl` |
+| Interact (D-Pad Up hold) | `Up arrow` (hold) |
+| Vehicle menu (D-Pad Left hold) | `Q` (hold) or `Left arrow` (hold) |
+| Vehicle info on HUD (D-Pad Down) | `Down arrow` |
+| Turn signals (D-Pad Left / Right) | `Left arrow` / `Right arrow` |
+| Radio on / off (D-Pad Left double tap) | `Left arrow` (double tap) |
+| Auto-drive (D-Pad Down hold + Menu, then B hold) | `Down arrow` (hold) + `Esc`, then `R` (hold) |
+| Draw sidearm (LB); select vehicle weapon (LB hold) | `Tab`; `Tab` (hold) |
+| Hit with the door, bike or scooter kick (X) | `X` |
+| Middle finger (RB) | `Left click` or `Mouse5` |
+| Yell at pedestrians and drivers (R3 click) | `C` or `Middle click` |
+| Exit (Y); stop then exit (Y hold); jump out (Y double tap) | `F`; `F` (hold); `F` (double tap) |
+
+### Planes and helicopters
+
+| Xbox | Keyboard & mouse |
+| :--- | :--- |
+| Pitch (Left Stick Up / Down) | `Shift` (nose down) / `Ctrl` (nose up) |
+| Roll (Left Stick Left / Right) | `A` / `D` |
+| Throttle up, gain altitude (RT) | `Left click` |
+| Throttle down, descend (LT) | `Right click` |
+| Yaw / turn left and right (X / B) | `Q` / `E` |
+| Landing gear (L3 click) | `G` |
+| Fire armed aircraft (RB) | `Mouse5` |
+| Select weapon (LB hold) | `Tab` (hold) |
+| Exit (Y); vehicle menu (D-Pad Left hold); phone (D-Pad Up) | `F`; `Left arrow` (hold); `Up arrow` |
+
+Dedicated throttle, roll and fire keys (`FlightThrottleUp`, `FlightRollLeft` and so on) are unset by default. Set `Profile = classic` in `bindings.ini` for the classic PC flight layout, or bind them in **F10 → Controls**.
+
+### Swimming, diving and parachute
+
+| Xbox | Keyboard & mouse |
+| :--- | :--- |
+| Move / turn (Left Stick) | `W` `A` `S` `D` |
+| Swim faster (L3) | `Shift` |
+| Dive (RB) | `Q` |
+| Surface, dive in, open parachute (A); dive in with a trick (A hold) | `Space`; `Space` (hold) |
+| Aim / strafe underwater (LT hold) | `Right click` |
+| Parachute brake left / right (LT / RT) | `Right click` / `Left click` |
+| Detach parachute (Y) | `F` |
+
+### Also in the game
+
+| Action | Key |
+| :--- | :--- |
+| Walk slowly (hold) | `Z` |
+| Aim sensitivity down / up | `[` / `]` |
+| On-foot mouse and keyboard mode; cursor lock | `F5`; `F6` |
 
 ---
 
