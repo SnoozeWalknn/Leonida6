@@ -32,16 +32,6 @@ use crate::vehicle::{AutoCenterMode, Seat};
 /// The settings menu (F10) takes the input: the mouse rests and the cursor
 /// is left free. Set by the poll (`menu_input`).
 pub(super) static MENU_OPEN: AtomicBool = AtomicBool::new(false);
-// Native actions poll virtual keys separately from GameInput's filtered list.
-pub(crate) static CLOSING_INPUTS: AtomicU32 = AtomicU32::new(0);
-
-pub(crate) fn closing_key(vk: u8, closing: u32) -> bool {
-    match vk {
-        0x79 => closing & crate::settings::TOGGLE != 0,
-        0x1b => closing & crate::settings::BACK != 0,
-        _ => false,
-    }
-}
 
 /// `F5` toggles Force On-Foot Mode live (disables vehicle/aircraft overrides).
 static FORCE_ON_FOOT_MODE: AtomicBool = AtomicBool::new(false);
@@ -2029,10 +2019,12 @@ pub(crate) fn set_wheel_weapon_switch_enabled(on: bool) -> Result<PathBuf, Strin
     mutate_key("WheelWeaponSwitch", &["wheel_weapon_switch"], if on { "1" } else { "0" })
 }
 
+#[cfg(test)]
 pub(crate) fn auto_pad_layout_enabled() -> bool {
     load_bindings().is_some_and(|b| b.auto_pad_layout)
 }
 
+#[cfg(test)]
 pub(crate) fn set_auto_pad_layout(on: bool) -> Result<PathBuf, String> {
     mutate_key("AutoPadLayout", &["auto_pad_layout"], if on { "1" } else { "0" })
 }
@@ -5735,7 +5727,7 @@ mod tests {
         assert!((b.walk_scale - 0.5).abs() < 1e-6);
         assert!((b.stick_drag_range - 800.0).abs() < 1e-6);
         assert_eq!(format_binding("RadioWheel"), "Q");
-        assert_eq!(format_binding("Walk"), "G");
+        assert_eq!(format_binding("Walk"), "Z");
         assert_eq!(format_binding("LeftStickDrag"), "Mouse4");
         assert_eq!(format_binding("RightStickDrag"), "R, Mouse5");
 

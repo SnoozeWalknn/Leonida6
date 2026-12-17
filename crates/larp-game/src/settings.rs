@@ -72,7 +72,10 @@ pub enum Target {
     /// [`size`]'s.
     OutputSize { width_at: usize, height_at: usize },
     /// How the presentation window is shown (`larp_gpu::ask_display_mode`):
-    /// 0 windowed, 1 borderless fullscreen (default; Alt+Enter toggles).
+    /// 0 windowed, 1 borderless fullscreen (default), 2 fullscreen (switches
+    /// the monitor to the game's resolution with Windows full-screen
+    /// optimisations; D3D12 has no exclusive full-screen mode).
+    /// Alt+Enter toggles windowed against the current frameless mode.
     DisplayMode,
     /// HDR10 output (`larp_gpu::hdr::ask_hdr`): 0 off (SDR), 1 on (HDR10).
     Hdr,
@@ -94,9 +97,6 @@ pub enum Target {
     /// The most the kept mip textures hold on the card, in MiB
     /// (`larp_gpu::mips::configure_kept`).
     KeptTextures,
-    /// Texture requests raised after slow frames (`apps/larp`
-    /// `hooks::mip_counts`): 0 off, 1 on.
-    AdaptiveStreaming,
     /// The water's scattering of local lights left out
     /// (`larp_gpu::pipeline::skip_water_lights`): 0 off, 1 on.
     WaterLightFix,
@@ -129,7 +129,6 @@ impl Target {
             Target::DrawScale | Target::CrowdDensity | Target::TrafficDensity | Target::PanelScale => Some("100%"),
             Target::TextureFiltering
             | Target::EvenPacing
-            | Target::AdaptiveStreaming
             | Target::WaterLightFix => Some("off"),
             Target::KeptTextures => Some("automatic, 128 to 512 MB"),
         }
@@ -163,7 +162,6 @@ impl Target {
             | Target::TextureFiltering
             | Target::EvenPacing
             | Target::KeptTextures
-            | Target::AdaptiveStreaming
             | Target::WaterLightFix => false,
         }
     }
@@ -521,9 +519,9 @@ pub const SETTINGS: &[Setting] = &[
         key: "display_mode",
         page: Page::Picture,
         label: "Window mode",
-        about: "Borderless: fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed: standard movable window with a frame. Alt+Enter toggles while playing.",
+        about: "Borderless: fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed: standard movable window with a frame. Fullscreen: switches the monitor to the game's resolution with Windows full-screen optimisations. Alt+Enter toggles windowed while playing.",
         target: Target::DisplayMode,
-        choices: &[c("borderless", 1.0), c("windowed", 0.0)],
+        choices: &[c("borderless", 1.0), c("windowed", 0.0), c("fullscreen", 2.0)],
         when: When::Now,
         env: Some("LARP_DISPLAY_MODE"),
     },
@@ -717,16 +715,6 @@ pub const SETTINGS: &[Setting] = &[
         ],
         when: When::Start("the texture store takes its limit once, at its first texture"),
         env: Some("LARP_KEPT_MIPS_MB"),
-    },
-    Setting {
-        key: "adaptive_streaming",
-        page: Page::Picture,
-        label: "Adaptive streaming",
-        about: "Experimental: after two slow frames, up to four times the texture requests a frame, so blurry textures sharpen sooner. Back to normal when memory is short.",
-        target: Target::AdaptiveStreaming,
-        choices: SWITCH,
-        when: When::Start("the title's code is patched for it once, before it runs"),
-        env: Some("LARP_ADAPTIVE_MIP_LIMITS"),
     },
     Setting {
         key: "water_light_fix",

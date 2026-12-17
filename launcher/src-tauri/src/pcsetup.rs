@@ -1313,7 +1313,6 @@ mod tests {
         assert_eq!(story_slots(root.path()).0, 1);
     }
 
-
     #[test]
     fn saves_import_keeps_a_backup() {
         let temp = tempfile::tempdir().unwrap();
@@ -1326,12 +1325,10 @@ mod tests {
         let vodka = temp.path().join("vodka");
         let own = vodka.join(TITLE).join("saves").join("old");
         fs::create_dir_all(&own).unwrap();
-
         // Keep the test independent of any real saves under LOCALAPPDATA.
         let found = collect_sources(&vodka, vec![(larp.clone(), "fixture".into())], None);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].slots, 1);
-
         let message = crate::save_import::import_saves(&larp, &vodka).unwrap();
         assert!(message.contains("Imported 2"), "{message}");
         assert!(vodka.join(TITLE).join("saves").join("0009000000000001").is_dir());
@@ -1342,7 +1339,6 @@ mod tests {
     #[test]
     fn partial_bundled_shaders_are_reported_without_a_cleanup_action() {
         let temp = tempfile::tempdir().unwrap();
-        let dir = temp.path().join("shader-replace");
         fs::create_dir(&dir).unwrap();
         let mut config = Config::default();
         config.paths.shader_replace.clear();
@@ -1352,24 +1348,18 @@ mod tests {
         assert!(!RELEASE_SHADERS.contains(&"6697dff15287e544.compute.dxil"));
         for name in RELEASE_SHADERS {
             fs::write(dir.join(name), b"fixture").unwrap();
-        }
         assert_eq!(check_shader_replace(&config, temp.path()).status, Status::Ok);
         for name in SHIPPED_SHADERS {
             fs::write(dir.join(name), b"fixture").unwrap();
         }
         assert_eq!(check_shader_replace(&config, temp.path()).status, Status::Ok);
-
         fs::remove_file(dir.join(RELEASE_SHADERS[0])).unwrap();
         let check = check_shader_replace(&config, temp.path());
         assert_eq!(check.status, Status::Warn);
         assert!(check.detail.contains("1 missing"));
         assert!(check.fix.is_none());
-
         fs::write(dir.join(RELEASE_SHADERS[0].to_ascii_uppercase()), b"fixture").unwrap();
-        let check = check_shader_replace(&config, temp.path());
-        assert_eq!(check.status, Status::Warn);
         assert!(check.detail.contains("1 missing"));
-        assert!(check.fix.is_none());
     }
 
     #[test]

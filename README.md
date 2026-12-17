@@ -5,7 +5,7 @@
 ![Language](https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri-DEA584?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square)
 
-**Leonida 6** is a standalone Windows x64 Direct3D 12 compatibility runtime, graphics/fidelity layer, and integrated mod suite designed for high frame rates, clean frame pacing, and full PC control.
+**Leonida 6** is a standalone Windows x64 Direct3D 12 compatibility runtime and graphics/fidelity layer designed for high frame rates, clean frame pacing, and full PC control. This release (v1.0.2) is built on upstream VODKA **v0.7.0** with the Leonida 6 patches merged on top.
 
 > **Note:** This repository and its releases contain **no original game files, game executables, game assets, saves, shader caches, or proprietary SDK binaries.** Supply your own copy of the title.
 
@@ -13,35 +13,18 @@
 
 ## Highlights
 
-### Personal Quick-Select Wheel Tab
-A native-aligned **PERSONAL** tab integrated directly alongside the in-game **WEAPONS** and **ITEMS** tabs with a Vice City-styled circular overlay:
+### F10 In-Game Settings Menu
+Press **`F10`** anytime in-game to open the live overlay menu:
 
-- **Per-piece declothing & restore:** `Outerwear`, `Shirt`, `Bra`, `Accessories`, `Shoes`, `Underwear`, `Pants`, and `Strip All / Restore All`.
-- **Seamless native UX:** Matches the exact native tab geometry, font weight, and dim/slow-mo wheel behavior while masking game inputs on the Personal tab.
-- **Zero idle overhead:** Off-thread CPU rasterizer + single `DEFAULT`-VRAM texture composited with premultiplied alpha — **0 GPU work and 0 script-thread overhead** when closed.
-- **Built-in protections:** Automatically preserves essential character parts and enforces adult-only outfit filters.
-
-| Input (Controller) | Action |
-| :--- | :--- |
-| Hold `LB` + tap `RB` | Cycle `WEAPONS` → `ITEMS` → `PERSONAL` → `WEAPONS` |
-| Right Stick / Left Stick / D-Pad | Highlight clothing slot |
-| `A` (or release `LB` after aiming) | Toggle highlighted piece on/off |
-| `X` | Strip all clothing pieces |
-| `Y` | Restore all removed clothing pieces |
-| `B` | Back out to `ITEMS` tab |
+- **Graphics & Fidelity:** Window mode (Borderless, Windowed, or Fullscreen), frame-rate cap, upscaler mode (FSR / DLSS / XeSS), sharpening, ray-tracing & shadow quality, and ultrawide framing.
+- **Picture and effects:** Live first-person / third-person FOV sliders (`F7` camera toggle, `F8` vehicle camera auto-center), motion blur, gamma, and screen effects.
+- **Mods:** money and teleport actions in the Mods page.
 
 ---
 
-### F10 In-Game Settings & Mods Menu
-Press **`F10`** anytime in-game to open the live overlay menu:
+### What is not in this release
 
-- **Graphics & Fidelity:** Frame-rate cap, upscaler mode (FSR / DLSS / XeSS), sharpening, ray-tracing & shadow quality, LOD/texture streaming quality, and ultrawide framing.
-- **Camera & Picture:** Live first-person / third-person FOV sliders (`F7` camera toggle, `F8` vehicle camera auto-center), motion blur, and gamma.
-- **Integrated Mods Tab:**
-  - **Player & World:** Add Cash, God Mode, Never Wanted, Vehicle God Mode (validated script-handle tracking), Unlimited Ammo, Weather & Clock controls.
-  - **Progression & Inventory:** Unlock All, Give All Weapons, Unlock All Clothes (paced streaming grant with automatic save backup).
-  - **All Strippers Nude:** Strips adult female club dancers 100% nude while active and cleanly restores their original outfits when toggled off, with cached pool scans and zero idle CPU cost.
-  - **Teleport to Strip Club:** Cycles directly between **Jack of Hearts**, **NINE1NINE**, and **Delights Cabaret**.
+This release is based on VODKA v0.7.0, so features that only exist in later upstream versions (v0.7.4–v0.7.6) are intentionally absent: Rain Fix, the F11 performance-alert advisor, neural rendering (DLSS 5), HDR picture sliders, Frame Warp reach, and adaptive streaming. Launcher entries and F10 settings the v0.7.0 engine does not implement were removed.
 
 ---
 
@@ -58,11 +41,148 @@ Press **`F10`** anytime in-game to open the live overlay menu:
 
 | Key | Action |
 | :--- | :--- |
-| `F10` | Open / close in-game Settings & Mods overlay |
-| `F9` | Toggle live performance HUD (FPS, frame time, VRAM) |
+| `F10` | Open / close in-game Settings overlay |
+| `F9` | Toggle live performance HUD (frosted-glass panel: FPS, frame time, VRAM) |
 | `F7` | Switch camera perspective (first / third person) |
 | `F8` | Cycle vehicle camera auto-center mode |
-| `LB + RB` | Cycle quick-select wheel tabs (`WEAPONS` / `ITEMS` / `PERSONAL`) |
+| `F5` | Toggle on-foot mouse and keyboard mode |
+| `F6` | Toggle cursor lock |
+| `[` / `]` | Lower / raise aim sensitivity |
+
+---
+
+## Keyboard & Mouse Controls
+
+Every Xbox controller button, trigger and stick has a key, so each action in the game's controller manual works on keyboard and mouse. The keys follow the game's own controller layout automatically. Change any of them live in **F10 → Controls** or in `bindings.ini` next to `leonida6.exe` (several keys can share one action, separated by commas).
+
+Names below are Xbox buttons. A button marked "hold" is held down, and `+` means hold the first and press the second.
+
+### Everywhere
+
+| Xbox | Keyboard & mouse |
+| :--- | :--- |
+| Map (View) | `V` |
+| Pause (Menu) | `Esc` or `P` |
+| Show HUD & objective (D-Pad Down); Quick Navigation (hold) | `Down arrow` |
+| Phone (D-Pad Up); WAiNK app (hold) | `Up arrow` |
+| Radio change station (D-Pad Left); Radio menu (hold) | `Left arrow` |
+| Partner menu (D-Pad Right hold) | `E` or `Right arrow` |
+| Switch character (D-Pad Right hold + RB) | `E` + `Q` |
+| Hand over the wheel (D-Pad Right hold + A) | `E` + `Space` |
+| Look / turn camera (Right Stick) | Mouse |
+| Look behind (R3 hold) | `C` or `Middle click` |
+| Weapon wheel (LB hold) | `Tab` |
+| Focus (L3 + R3) | `Caps Lock` or `Mouse4` |
+| Inspect surroundings (LT + R3) | `Right click` + `C` |
+| Shoot on foot and swimming (RT) | `Left click` |
+| Shoot in vehicles, aircraft, bicycles and parachute (RB) | `Left click` in a vehicle, otherwise `Q` or `Mouse5` |
+
+### On foot
+
+| Xbox | Keyboard & mouse |
+| :--- | :--- |
+| Move (Left Stick) | `W` `A` `S` `D` |
+| Run (L3 click) | `Shift` |
+| Jump, climb, slide over hood, move around a corner (A) | `Space` |
+| Crouch, rest / sit, reject a phone call (B) | `Ctrl` |
+| Lean on a wall (R3 click) | `C` or `Middle click` |
+| Take cover / leave cover (RB) | `Q` or `Mouse5` |
+| Interact: doors, items, vehicles (Y) | `F` |
+| Interact with people, whistle (LT hold) | `Right click` (hold) |
+| Check engine (LB) | `Tab` |
+| Scan vehicle, push a jet ski (RB hold) | `Q` (hold) |
+| Shove vehicle, clear out trunk (X hold) | `R` (hold) |
+| Flip an overturned vehicle (L3, then X hold) | `Shift`, then `R` (hold) |
+| Flip the bird (LT hold + RB hold) | `Right click` + `Q` |
+| Flick cigarette (LT hold + RT) | `Right click` + `Left click` |
+| Grab an enemy (RT hold); throw an object (RT) | `Left click` |
+| Stealth takedown (X tap) | `R` |
+
+### Aiming
+
+| Xbox | Keyboard & mouse |
+| :--- | :--- |
+| Aim (LT hold) | `Right click` |
+| Zoom / throw path (R3 click) | `Middle click` or `C` |
+| Zoom scope in / out (D-Pad Up / Down) | `Up arrow` / `Down arrow` |
+| Switch shoulder (D-Pad Left) | `Left arrow`, or `X` without jumping |
+| Detonate explosives (D-Pad Right) | `Right arrow` or `E` |
+| Quick swap weapon (Y) | `F` |
+| Quick throw (RB hold) | `Q` (hold) or `G` |
+| Crouch (B) | `Ctrl` |
+| Holster weapon (LB) | `Tab` |
+| Aim grenade / explosive (LT hold); throw (RT); pull the pin (RT hold) | `Right click`; `Left click`; `Left click` (hold) |
+
+### Melee
+
+Hold **Right click** to lock on, as you do with LT on the controller.
+
+| Xbox | Keyboard & mouse |
+| :--- | :--- |
+| Lock-on / strafe (LT hold) | `Right click` (hold) |
+| Punch / kick (X); heavy attack (X hold) | `R`; `R` (hold) |
+| Grapple (RT hold) | `Left click` (hold) |
+| Follow-up, vulnerable position, chokehold (X) | `R` |
+| Block (A hold); counter / dodge (A) | `Space` (hold); `Space` just before the hit lands |
+
+### Cars, motorcycles, bicycles and boats
+
+| Xbox | Keyboard & mouse |
+| :--- | :--- |
+| Turn (Left Stick) | `A` `D` |
+| Accelerate / pedal (RT) | `W` |
+| Brake / reverse (LT) | `S` |
+| Handbrake (A); bicycle sprint (A) | `Space` |
+| Horn / nitrous (L3 click); bicycle bell | `N` (or `E` if you rebind `Horn`) |
+| Headlights, bicycle bunnyhop (B); duck (B hold) | `R`; `R` (hold) |
+| Wheelie / stoppie (Left Stick Up / Down) | `Shift` / `Ctrl` |
+| Interact (D-Pad Up hold) | `Up arrow` (hold) |
+| Vehicle menu (D-Pad Left hold) | `Q` (hold) or `Left arrow` (hold) |
+| Vehicle info on HUD (D-Pad Down) | `Down arrow` |
+| Turn signals (D-Pad Left / Right) | `Left arrow` / `Right arrow` |
+| Radio on / off (D-Pad Left double tap) | `Left arrow` (double tap) |
+| Auto-drive (D-Pad Down hold + Menu, then B hold) | `Down arrow` (hold) + `Esc`, then `R` (hold) |
+| Draw sidearm (LB); select vehicle weapon (LB hold) | `Tab`; `Tab` (hold) |
+| Hit with the door, bike or scooter kick (X) | `X` |
+| Middle finger (RB) | `Left click` or `Mouse5` |
+| Yell at pedestrians and drivers (R3 click) | `C` or `Middle click` |
+| Exit (Y); stop then exit (Y hold); jump out (Y double tap) | `F`; `F` (hold); `F` (double tap) |
+
+### Planes and helicopters
+
+| Xbox | Keyboard & mouse |
+| :--- | :--- |
+| Pitch (Left Stick Up / Down) | `Shift` (nose down) / `Ctrl` (nose up) |
+| Roll (Left Stick Left / Right) | `A` / `D` |
+| Throttle up, gain altitude (RT) | `Left click` |
+| Throttle down, descend (LT) | `Right click` |
+| Yaw / turn left and right (X / B) | `Q` / `E` |
+| Landing gear (L3 click) | `G` |
+| Fire armed aircraft (RB) | `Mouse5` |
+| Select weapon (LB hold) | `Tab` (hold) |
+| Exit (Y); vehicle menu (D-Pad Left hold); phone (D-Pad Up) | `F`; `Left arrow` (hold); `Up arrow` |
+
+Dedicated throttle, roll and fire keys (`FlightThrottleUp`, `FlightRollLeft` and so on) are unset by default. Set `Profile = classic` in `bindings.ini` for the classic PC flight layout, or bind them in **F10 → Controls**.
+
+### Swimming, diving and parachute
+
+| Xbox | Keyboard & mouse |
+| :--- | :--- |
+| Move / turn (Left Stick) | `W` `A` `S` `D` |
+| Swim faster (L3) | `Shift` |
+| Dive (RB) | `Q` |
+| Surface, dive in, open parachute (A); dive in with a trick (A hold) | `Space`; `Space` (hold) |
+| Aim / strafe underwater (LT hold) | `Right click` |
+| Parachute brake left / right (LT / RT) | `Right click` / `Left click` |
+| Detach parachute (Y) | `F` |
+
+### Also in the game
+
+| Action | Key |
+| :--- | :--- |
+| Walk slowly (hold) | `Z` |
+| Aim sensitivity down / up | `[` / `]` |
+| On-foot mouse and keyboard mode; cursor lock | `F5`; `F6` |
 
 ---
 
@@ -131,7 +251,7 @@ cargo build --release --locked
 ├── apps/larp/               # Main leonida6.exe entry point, hooks, weather, build scripts
 ├── crates/
 │   ├── larp-gpu/            # D3D12 translation, FSR/DLSS/XeSS, aniso, Anti-Lag 2, overlays
-│   ├── larp-hle/            # HLE modules, Personal wheel & declothing engine, F10 Mods & settings
+│   ├── larp-hle/            # HLE modules, input, F10 settings
 │   ├── larp-shader/         # DXIL shader translator & optimizer
 │   ├── larp-game/           # Title hook specs, settings definitions
 │   ├── larp-ultrawide/      # Built-in ultrawide & aspect-ratio patching

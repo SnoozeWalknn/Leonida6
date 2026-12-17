@@ -15807,16 +15807,18 @@ impl Host {
             // windowed was requested via settings or LARP_DISPLAY_MODE.
             let asked = DISPLAY_ASKED.load(Ordering::Acquire);
             let env_mode = std::env::var("LARP_DISPLAY_MODE").ok();
-            if startup_borderless(asked, env_mode.as_deref()) {
+            let mode = DisplayMode::startup(asked, env_mode.as_deref());
+            WINDOW_MODE.store(mode.code(), Ordering::Release);
+            if mode != DisplayMode::Windowed {
                 let _ = PostMessageW(
                     Some(hwnd),
                     WM_APP_BORDERLESS,
-                    WPARAM(usize::from(ASKED_BORDERLESS)),
+                    WPARAM(usize::from(mode.code())),
                     LPARAM(0),
                 );
-                tracing::info!("display mode: borderless fullscreen queued");
+                tracing::info!(?mode, "display mode: queued at startup");
             } else {
-                tracing::info!("display mode: windowed");
+                tracing::info!(?mode, "display mode: windowed");
             }
             let copy = self.new_list()?;
             copy.close();
@@ -16808,33 +16810,71 @@ extern "system" fn window_proc(
 /// safely on its own Win32 message-loop thread.
 const WM_APP_BORDERLESS: u32 = WM_APP + 0x4C;
 
-/// Display mode requested by settings (`ask_display_mode`): 0 none yet,
-/// 1 windowed, 2 borderless fullscreen.
-static DISPLAY_ASKED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-const ASKED_WINDOWED: u8 = 1;
-const ASKED_BORDERLESS: u8 = 2;
+/// How the presentation window is shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DisplayMode {
+    /// Standard framed, movable window.
+    Windowed,
+    /// Frameless window over the monitor, with Direct Flip.
+    Borderless,
+    /// Frameless over the whole monitor, which is switched to the game's resolution.
+    Fullscreen,
+}
 
-/// Whether the window should start in borderless fullscreen given any setting
-/// (`DISPLAY_ASKED`) and `LARP_DISPLAY_MODE` environment variable. Defaults to
-/// borderless fullscreen unless windowed is explicitly requested.
-fn startup_borderless(asked: u8, env_mode: Option<&str>) -> bool {
-    match asked {
-        ASKED_WINDOWED => false,
-        ASKED_BORDERLESS => true,
-        _ => match env_mode.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
-            Some("windowed" | "window" | "0") => false,
-            _ => true,
-        },
+impl DisplayMode {
+    const fn code(self) -> u8 {
+        match self {
+            Self::Windowed => ASKED_WINDOWED,
+            Self::Borderless => ASKED_BORDERLESS,
+            Self::Fullscreen => ASKED_FULLSCREEN,
+        }
+    }
+
+    fn from_code(code: u8) -> Option<Self> {
+        match code {
+            ASKED_WINDOWED => Some(Self::Windowed),
+            ASKED_BORDERLESS => Some(Self::Borderless),
+            ASKED_FULLSCREEN => Some(Self::Fullscreen),
+            _ => None,
+        }
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "windowed" | "window" | "0" => Some(Self::Windowed),
+            "borderless" | "borderless-fullscreen" | "borderless_fullscreen" | "1" => {
+                Some(Self::Borderless)
+            }
+            "fullscreen" | "exclusive" | "exclusive-fullscreen" | "exclusive_fullscreen" | "2" => {
+                Some(Self::Fullscreen)
+            }
+            _ => None,
+        }
+    }
+
+    /// The mode to start in from the setting (`DISPLAY_ASKED`) or
+    /// `LARP_DISPLAY_MODE`. Defaults to borderless fullscreen.
+    fn startup(asked: u8, env_mode: Option<&str>) -> Self {
+        Self::from_code(asked)
+            .or_else(|| env_mode.and_then(Self::parse))
+            .unwrap_or(Self::Borderless)
     }
 }
 
-/// Applies the requested display mode (`true` for borderless fullscreen over
-/// the monitor, `false` for a framed window). Before the presentation window
-/// exists it is remembered for startup; after, it switches live on the
-/// window's own thread.
-pub fn ask_display_mode(borderless: bool) {
-    let asked = if borderless { ASKED_BORDERLESS } else { ASKED_WINDOWED };
-    DISPLAY_ASKED.store(asked, Ordering::Release);
+/// Display mode requested by settings (`ask_display_mode`): 0 none yet,
+/// 1 windowed, 2 borderless fullscreen, 3 fullscreen (display mode switched).
+static DISPLAY_ASKED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+/// The mode the window should be showing.
+static WINDOW_MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+const ASKED_WINDOWED: u8 = 1;
+const ASKED_BORDERLESS: u8 = 2;
+const ASKED_FULLSCREEN: u8 = 3;
+
+/// Applies the requested display mode. Before the presentation window exists
+/// it is remembered for startup; after, it switches live on the window's own
+/// thread.
+pub fn ask_display_mode(mode: DisplayMode) {
+    DISPLAY_ASKED.store(mode.code(), Ordering::Release);
     let hwnd = SHOWN_IN.load(Ordering::Acquire);
     if hwnd != 0 {
         // SAFETY: posts to our presentation window; handled on its own thread (`alt_enter`).
@@ -16842,7 +16882,7 @@ pub fn ask_display_mode(borderless: bool) {
             PostMessageW(
                 Some(HWND(hwnd as *mut std::ffi::c_void)),
                 WM_APP_BORDERLESS,
-                WPARAM(usize::from(asked)),
+                WPARAM(usize::from(mode.code())),
                 LPARAM(0),
             )
         };
@@ -16854,10 +16894,17 @@ pub fn display_mode_status() -> String {
     if SHOWN_IN.load(Ordering::Acquire) == 0 {
         return String::new();
     }
-    if WINDOWED.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
-        "now: borderless fullscreen".to_owned()
-    } else {
-        "now: windowed".to_owned()
+    match WINDOW_MODE.load(Ordering::Acquire) {
+        ASKED_FULLSCREEN if WINDOWED.lock().unwrap_or_else(|e| e.into_inner()).is_some() => {
+            "now: fullscreen".to_owned()
+        }
+        ASKED_WINDOWED if WINDOWED.lock().unwrap_or_else(|e| e.into_inner()).is_none() => {
+            "now: windowed".to_owned()
+        }
+        _ if WINDOWED.lock().unwrap_or_else(|e| e.into_inner()).is_some() => {
+            "now: borderless fullscreen".to_owned()
+        }
+        _ => "now: windowed".to_owned(),
     }
 }
 
@@ -16876,10 +16923,8 @@ pub fn alt_enter(hwnd: *mut std::ffi::c_void, message: u32, wparam: usize, lpara
             refit_borderless(HWND(hwnd));
             return true;
         }
-        let is_borderless = WINDOWED.lock().unwrap_or_else(|e| e.into_inner()).is_some();
-        let want_windowed = wparam == usize::from(ASKED_WINDOWED);
-        if is_borderless == want_windowed {
-            switch_borderless(HWND(hwnd));
+        if let Some(mode) = DisplayMode::from_code(wparam as u8) {
+            apply_display_mode(HWND(hwnd), mode);
         }
         return true;
     }
@@ -16887,7 +16932,10 @@ pub fn alt_enter(hwnd: *mut std::ffi::c_void, message: u32, wparam: usize, lpara
         message,
         WM_ACTIVATE | WM_SIZE | WM_DISPLAYCHANGE | WM_DPICHANGED | WM_WINDOWPOSCHANGED
     );
-    let borderless = if watched && hwnd as usize == shown {
+    let borderless = if watched
+        && hwnd as usize == shown
+        && WINDOW_MODE.load(Ordering::Acquire) == ASKED_BORDERLESS
+    {
         WINDOWED
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -16998,12 +17046,17 @@ pub fn alt_enter(hwnd: *mut std::ffi::c_void, message: u32, wparam: usize, lpara
         return false;
     }
     if message == WM_SYSKEYDOWN && lparam & REPEAT == 0 {
-        switch_borderless(HWND(hwnd));
+        let next = if WINDOW_MODE.load(Ordering::Acquire) == ASKED_WINDOWED {
+            DisplayMode::Borderless
+        } else {
+            DisplayMode::Windowed
+        };
+        apply_display_mode(HWND(hwnd), next);
     }
     true
 }
 
-/// How a window was before [`switch_borderless`] made it cover its monitor.
+/// How a window was before a frameless display mode made it cover its monitor.
 struct Windowed {
     hwnd: usize,
     style: isize,
@@ -17028,7 +17081,7 @@ static BACKDROP: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize
 
 /// `WM_APP_BORDERLESS` parameter: fit an already borderless window again
 /// ([`refit_borderless`]).
-const REFIT: usize = 3;
+const REFIT: usize = 4;
 
 /// Fits `(sw, sh)` inside `(mw, mh)` preserving aspect ratio; returns `(ox, oy, w, h)`.
 /// Bars of at most 1% of the monitor's side are not kept: stretching that
@@ -17189,66 +17242,267 @@ impl Drop for PerMonitorDpiAwareness {
     }
 }
 
-/// Makes `hwnd` a borderless window over the monitor it is on, or, if it
-/// is one, puts back its frame, place and size. On the window's thread.
-fn switch_borderless(hwnd: HWND) {
+/// Switches `hwnd` to `mode` on the window's thread. Fullscreen also changes
+/// the monitor's display mode ([`enter_fullscreen_display`]); the other modes
+/// put it back.
+fn apply_display_mode(hwnd: HWND, mode: DisplayMode) {
+    WINDOW_MODE.store(mode.code(), Ordering::Release);
+    let applied = match mode {
+        DisplayMode::Windowed => {
+            leave_fullscreen_display();
+            restore_windowed(hwnd)
+        }
+        DisplayMode::Borderless => {
+            leave_fullscreen_display();
+            ensure_frameless(hwnd) && refit_borderless(hwnd)
+        }
+        DisplayMode::Fullscreen => {
+            ensure_frameless(hwnd) && enter_fullscreen_display(hwnd) && fit_fullscreen(hwnd)
+        }
+    };
+    if applied {
+        tracing::info!(?mode, "display mode: applied");
+    }
+}
+
+/// Puts back the framed window's style, place and size. On the window's thread.
+fn restore_windowed(hwnd: HWND) -> bool {
     let _dpi = PerMonitorDpiAwareness::enter();
-    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
     // Not held while the window is moved: that sends it messages.
     let was = WINDOWED.lock().unwrap_or_else(|e| e.into_inner()).take();
     // SAFETY: our caller's window, on its own thread; plain calls on it.
     unsafe {
-        if let Some(was) = was.filter(|w| w.hwnd == hwnd.0 as usize) {
-            hide_backdrop();
-            SetWindowLongPtrW(hwnd, GWL_STYLE, was.style);
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, was.ex_style);
-            let _ = SetWindowPlacement(hwnd, &was.placement);
-            // The frame put back is drawn; clear HWND_TOPMOST if composed flip set it.
-            let (z_after, flags) = if was.topmost {
-                (Some(HWND_NOTOPMOST), SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER | SWP_FRAMECHANGED)
-            } else {
-                (None, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED)
-            };
-            let _ = SetWindowPos(hwnd, z_after, 0, 0, 0, 0, flags);
-            tracing::debug!("display mode: window restored to windowed");
-            return;
-        }
-        let mut placement = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
-        let mut monitor = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let Some(was) = was.filter(|w| w.hwnd == hwnd.0 as usize) else {
+            return true;
+        };
+        hide_backdrop();
+        SetWindowLongPtrW(hwnd, GWL_STYLE, was.style);
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, was.ex_style);
+        let _ = SetWindowPlacement(hwnd, &was.placement);
+        // The frame put back is drawn; clear HWND_TOPMOST if composed flip set it.
+        let (z_after, flags) = if was.topmost {
+            (Some(HWND_NOTOPMOST), SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER | SWP_FRAMECHANGED)
+        } else {
+            (None, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED)
+        };
+        let _ = SetWindowPos(hwnd, z_after, 0, 0, 0, 0, flags);
+    }
+    tracing::info!("display mode: window restored to windowed");
+    true
+}
+
+/// Strips `hwnd`'s frame and remembers its windowed style and place. On the
+/// window's thread. Leaves `WINDOWED` set for later restore or refits.
+fn ensure_frameless(hwnd: HWND) -> bool {
+    let _dpi = PerMonitorDpiAwareness::enter();
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+    };
+    let already = WINDOWED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .is_some_and(|w| w.hwnd == hwnd.0 as usize);
+    if already {
+        return true;
+    }
+    // SAFETY: our caller's window, on its own thread; plain calls on it.
+    unsafe {
+        let mut placement =
+            WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+        let mut monitor =
+            MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let handle = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
         if GetWindowPlacement(hwnd, &mut placement).is_err()
-            || !GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut monitor).as_bool()
+            || !GetMonitorInfoW(handle, &mut monitor).as_bool()
         {
-            tracing::warn!("display mode: the window's place or its monitor is not known; staying windowed");
-            return;
+            tracing::warn!(
+                "display mode: the window's place or its monitor is not known; staying windowed"
+            );
+            return false;
         }
         let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
         let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
         let frame = WS_OVERLAPPEDWINDOW.0 as isize;
-        let edges = (WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_STATICEDGE).0 as isize;
+        let edges =
+            (WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_STATICEDGE).0 as isize;
         SetWindowLongPtrW(hwnd, GWL_STYLE, style & !frame);
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex_style & !edges);
-        let Some(fit) = fit_borderless(hwnd) else {
-            SetWindowLongPtrW(hwnd, GWL_STYLE, style);
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex_style);
-            tracing::warn!("display mode: the window's monitor is not known; staying windowed");
-            return;
-        };
         *WINDOWED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Windowed {
             hwnd: hwnd.0 as usize,
             style,
             ex_style,
             placement,
-            topmost: fit.topmost,
-            letterboxed: fit.letterboxed,
-            monitor: fit.monitor,
+            topmost: false,
+            letterboxed: false,
+            monitor: handle.0 as isize,
         });
+    }
+    true
+}
+
+/// Saved desktop display mode before Fullscreen switched it.
+struct FullscreenDisplay {
+    device: [u16; 32],
+    original: windows::Win32::Graphics::Gdi::DEVMODEW,
+}
+
+// SAFETY: plain Win32 data, stored behind a mutex.
+unsafe impl Send for FullscreenDisplay {}
+
+static FULLSCREEN_DISPLAY: Mutex<Option<FullscreenDisplay>> = Mutex::new(None);
+
+/// Switches the game's monitor to the swap chain's resolution if it differs
+/// from the desktop, remembering the desktop mode for [`leave_fullscreen_display`].
+/// D3D12 has no exclusive full-screen mode on Windows 10+; this makes the
+/// same display-mode change that DXGI's fullscreen state would, while the
+/// borderless window keeps the picture full screen with full-screen optimisations.
+/// On the window's thread.
+fn enter_fullscreen_display(hwnd: HWND) -> bool {
+    let _dpi = PerMonitorDpiAwareness::enter();
+    use windows::Win32::Graphics::Gdi::{
+        CDS_FULLSCREEN, ChangeDisplaySettingsExW, DEVMODEW, DISP_CHANGE_SUCCESSFUL,
+        DM_PELSHEIGHT, DM_PELSWIDTH, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW, GetMonitorInfoW,
+        MONITOR_DEFAULTTONEAREST, MONITORINFO, MONITORINFOEXW, MonitorFromWindow,
+    };
+    // SAFETY: our caller's window; plain display queries on the window's thread.
+    unsafe {
+        let handle = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        let mut monitor = MONITORINFOEXW {
+            monitorInfo: MONITORINFO {
+                cbSize: size_of::<MONITORINFOEXW>() as u32,
+                ..Default::default()
+            },
+            szDevice: [0; 32],
+        };
+        if !GetMonitorInfoW(handle, &mut monitor as *mut _ as *mut MONITORINFO).as_bool() {
+            tracing::warn!("display mode: the window's monitor is not known");
+            return true;
+        }
+        let device = monitor.szDevice;
+        let mut current = DEVMODEW {
+            dmSize: size_of::<DEVMODEW>() as u16,
+            ..Default::default()
+        };
+        if !EnumDisplaySettingsW(
+            windows::core::PCWSTR(device.as_ptr()),
+            ENUM_CURRENT_SETTINGS,
+            &mut current,
+        )
+        .as_bool()
+        {
+            tracing::warn!("display mode: the monitor's current display mode is not known");
+            return true;
+        }
+        let packed = SWAPCHAIN_SIZE.load(Ordering::Acquire);
+        let (sw, sh) = ((packed >> 32) as u32, packed as u32);
+        if sw == 0 || sh == 0 || (current.dmPelsWidth == sw && current.dmPelsHeight == sh) {
+            return true;
+        }
+        let original = current;
+        let mut target = current;
+        target.dmPelsWidth = sw;
+        target.dmPelsHeight = sh;
+        target.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT;
+        let result = ChangeDisplaySettingsExW(
+            windows::core::PCWSTR(device.as_ptr()),
+            Some(&target),
+            None,
+            CDS_FULLSCREEN,
+            None,
+        );
+        if result == DISP_CHANGE_SUCCESSFUL {
+            *FULLSCREEN_DISPLAY.lock().unwrap_or_else(|e| e.into_inner()) =
+                Some(FullscreenDisplay { device, original });
+            tracing::info!(width = sw, height = sh, "display mode: switched display mode for fullscreen");
+        } else {
+            tracing::warn!(
+                code = result.0,
+                width = sw,
+                height = sh,
+                "display mode: the monitor has no matching mode; keeping the desktop resolution"
+            );
+        }
+        true
+    }
+}
+
+/// Restores the desktop display mode if Fullscreen changed it. Safe to
+/// call from any thread; called when the game ends too.
+pub fn restore_desktop_display() {
+    leave_fullscreen_display();
+}
+
+/// Restores the desktop display mode if Fullscreen changed it. On the window's thread.
+fn leave_fullscreen_display() {
+    let saved = FULLSCREEN_DISPLAY.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let Some(saved) = saved else {
+        return;
+    };
+    use windows::Win32::Graphics::Gdi::{CDS_TYPE, ChangeDisplaySettingsExW};
+    // SAFETY: restoring a mode captured from EnumDisplaySettingsW on this monitor.
+    let result = unsafe {
+        ChangeDisplaySettingsExW(
+            windows::core::PCWSTR(saved.device.as_ptr()),
+            Some(&saved.original),
+            None,
+            CDS_TYPE(0),
+            None,
+        )
+    };
+    if result == windows::Win32::Graphics::Gdi::DISP_CHANGE_SUCCESSFUL {
+        tracing::info!("display mode: restored the desktop display mode");
+    } else {
+        tracing::warn!(code = result.0, "display mode: could not restore the desktop display mode");
+    }
+}
+
+/// Sizes the frameless `hwnd` to its full monitor for Fullscreen. On the
+/// window's thread.
+fn fit_fullscreen(hwnd: HWND) -> bool {
+    let _dpi = PerMonitorDpiAwareness::enter();
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+    };
+    // SAFETY: our caller's window and backdrop, on the window's thread.
+    unsafe {
+        hide_backdrop();
+        let handle = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        let mut monitor =
+            MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !GetMonitorInfoW(handle, &mut monitor).as_bool() {
+            tracing::warn!("display mode: the window's monitor is not known; staying windowed");
+            return false;
+        }
+        let m = monitor.rcMonitor;
+        let (width, height) = (m.right - m.left, m.bottom - m.top);
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            m.left,
+            m.top,
+            width,
+            height,
+            SWP_NOOWNERZORDER | SWP_FRAMECHANGED,
+        );
+        let mut windowed = WINDOWED.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(w_state) = windowed.as_mut().filter(|s| s.hwnd == hwnd.0 as usize) {
+            w_state.topmost = false;
+            w_state.letterboxed = false;
+            w_state.monitor = handle.0 as isize;
+        }
+        tracing::info!(width, height, "display mode: fullscreen window sized");
+        true
     }
 }
 
 /// Fits an already borderless `hwnd` again: after the swap chain changes
 /// aspect, the display or its scaling changes, or the window lands on
 /// another monitor. On the window's thread.
-fn refit_borderless(hwnd: HWND) {
+fn refit_borderless(hwnd: HWND) -> bool {
+    if WINDOW_MODE.load(Ordering::Acquire) != ASKED_BORDERLESS {
+        return true;
+    }
     let ours = WINDOWED
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -17256,16 +17510,18 @@ fn refit_borderless(hwnd: HWND) {
         .is_some_and(|w| w.hwnd == hwnd.0 as usize);
     // SAFETY: a plain query of our caller's window.
     if !ours || unsafe { IsIconic(hwnd) }.as_bool() {
-        return;
+        return true;
     }
-    if let Some(fit) = fit_borderless(hwnd) {
-        let mut windowed = WINDOWED.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(w) = windowed.as_mut().filter(|w| w.hwnd == hwnd.0 as usize) {
-            w.topmost = fit.topmost;
-            w.letterboxed = fit.letterboxed;
-            w.monitor = fit.monitor;
-        }
+    let Some(fit) = fit_borderless(hwnd) else {
+        return false;
+    };
+    let mut windowed = WINDOWED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(w) = windowed.as_mut().filter(|w| w.hwnd == hwnd.0 as usize) {
+        w.topmost = fit.topmost;
+        w.letterboxed = fit.letterboxed;
+        w.monitor = fit.monitor;
     }
+    true
 }
 
 /// What [`fit_borderless`] did.
@@ -18230,8 +18486,8 @@ mod prelude_sends_tests {
 #[cfg(test)]
 mod borderless_tests {
     use super::{
-        ASKED_BORDERLESS, ASKED_WINDOWED, Borderless, PerMonitorDpiAwareness, fit_aspect,
-        startup_borderless,
+        ASKED_BORDERLESS, ASKED_FULLSCREEN, ASKED_WINDOWED, Borderless, DisplayMode,
+        PerMonitorDpiAwareness, fit_aspect,
     };
 
     #[test]
@@ -18270,15 +18526,17 @@ mod borderless_tests {
     }
 
     #[test]
-    fn startup_display_mode_defaults_to_borderless_and_respects_windowed() {
-        assert!(startup_borderless(0, None));
-        assert!(startup_borderless(0, Some("")));
-        assert!(startup_borderless(0, Some("borderless")));
-        assert!(startup_borderless(0, Some("fullscreen")));
-        assert!(!startup_borderless(0, Some("windowed")));
-        assert!(!startup_borderless(0, Some("0")));
-        assert!(!startup_borderless(ASKED_WINDOWED, Some("borderless")));
-        assert!(startup_borderless(ASKED_BORDERLESS, Some("windowed")));
+    fn startup_display_mode_defaults_to_borderless_and_respects_all_three_modes() {
+        assert_eq!(DisplayMode::startup(0, None), DisplayMode::Borderless);
+        assert_eq!(DisplayMode::startup(0, Some("")), DisplayMode::Borderless);
+        assert_eq!(DisplayMode::startup(0, Some("borderless")), DisplayMode::Borderless);
+        assert_eq!(DisplayMode::startup(0, Some("fullscreen")), DisplayMode::Fullscreen);
+        assert_eq!(DisplayMode::startup(0, Some("exclusive")), DisplayMode::Fullscreen);
+        assert_eq!(DisplayMode::startup(0, Some("windowed")), DisplayMode::Windowed);
+        assert_eq!(DisplayMode::startup(0, Some("0")), DisplayMode::Windowed);
+        assert_eq!(DisplayMode::startup(ASKED_WINDOWED, Some("borderless")), DisplayMode::Windowed);
+        assert_eq!(DisplayMode::startup(ASKED_BORDERLESS, Some("windowed")), DisplayMode::Borderless);
+        assert_eq!(DisplayMode::startup(ASKED_FULLSCREEN, Some("borderless")), DisplayMode::Fullscreen);
     }
 
     #[test]

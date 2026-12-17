@@ -48,3 +48,4 @@ bindings.ini
 *.bak
 *.dxil
 /launcher/package-lock.json
+/target-launcher/

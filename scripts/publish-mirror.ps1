@@ -56,8 +56,8 @@ $headers = @{ Authorization = "token $token" }
 $api = "https://git.gtahub.st/api/v1/repos/$Owner/$Repo"
 $root = Split-Path -Parent $PSScriptRoot
 
-$zip = Join-Path $Dist 'vodka-win64.zip'
-$setup = Join-Path $Dist 'VODKA-Setup.exe'
+$zip = Join-Path $Dist 'leonida6-win64.zip'
+$setup = Join-Path $Dist 'Leonida6-Setup.exe'
 $sums = Join-Path $Dist 'SHA256SUMS.txt'
 foreach ($f in $zip, $sums) { if (-not (Test-Path -LiteralPath $f)) { throw "Missing $f" } }
 $sumsText = Get-Content -LiteralPath $sums -Raw
@@ -66,7 +66,7 @@ if ($sumsText -notmatch [regex]::Escape($hash)) { throw "SHA256SUMS.txt does not
 $assets = @($zip, $sums)
 if (Test-Path -LiteralPath $setup) {
     $setupHash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLower()
-    if ($sumsText -notmatch [regex]::Escape($setupHash)) { throw "SHA256SUMS.txt does not list $setupHash for VODKA-Setup.exe" }
+    if ($sumsText -notmatch [regex]::Escape($setupHash)) { throw "SHA256SUMS.txt does not list $setupHash for Leonida6-Setup.exe" }
     $assets = @($zip, $setup, $sums)
 }
 

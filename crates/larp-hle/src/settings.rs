@@ -255,8 +255,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         Target::RayReconstruction
         | Target::ScreenEffect(_)
         | Target::Hdr
-        | Target::EvenPacing
-        | Target::AdaptiveStreaming => {
+        | Target::EvenPacing => {
             match text.trim().to_ascii_lowercase().as_str() {
                 "0" | "off" | "false" | "no" => Some(0.0),
                 "1" | "on" | "true" | "yes" => Some(1.0),
@@ -265,8 +264,9 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         }
         Target::DisplayMode => match text.trim().to_ascii_lowercase().as_str() {
             "windowed" | "window" | "0" => Some(0.0),
-            "borderless" | "borderless-fullscreen" | "borderless_fullscreen" | "fullscreen" | "exclusive" | "1" => {
-                Some(1.0)
+            "borderless" | "borderless-fullscreen" | "borderless_fullscreen" | "1" => Some(1.0),
+            "fullscreen" | "exclusive" | "exclusive-fullscreen" | "exclusive_fullscreen" | "2" => {
+                Some(2.0)
             }
             _ => None,
         },
@@ -332,8 +332,15 @@ fn ours(target: Target, value: Option<f64>) {
                 ScreenEffect::AimVignette => {}
             }
         }
-        // Borderless fullscreen by default unless windowed is chosen.
-        Target::DisplayMode => larp_gpu::ask_display_mode(value.is_none_or(|v| v >= 0.5)),
+        // Borderless fullscreen by default unless windowed or fullscreen is chosen.
+        Target::DisplayMode => {
+            let mode = match value {
+                Some(v) if v >= 1.5 => larp_gpu::DisplayMode::Fullscreen,
+                Some(v) if v < 0.5 => larp_gpu::DisplayMode::Windowed,
+                _ => larp_gpu::DisplayMode::Borderless,
+            };
+            larp_gpu::ask_display_mode(mode);
+        }
         Target::Hdr => larp_gpu::hdr::ask_hdr(value.is_some_and(|v| v >= 0.5)),
         Target::CrowdDensity => crate::population::set_crowd(value.map(|v| v as f32)),
         Target::TrafficDensity => crate::population::set_traffic(value.map(|v| v as f32)),
@@ -341,20 +348,10 @@ fn ours(target: Target, value: Option<f64>) {
         // Taken once, before the title runs (the menu changes them for the next start).
         Target::TextureFiltering => larp_gpu::aniso::configure(value.map(|v| v as u32).filter(|&level| level >= 2)),
         Target::KeptTextures => larp_gpu::mips::configure_kept(value.map(|mb| mb as u64)),
-        Target::AdaptiveStreaming => ADAPTIVE_STREAMING.store(value == Some(1.0), Ordering::Relaxed),
         Target::WaterLightFix => larp_gpu::pipeline::skip_water_lights(value == Some(1.0)),
         Target::EvenPacing => larp_gpu::frame::set_even_pacing(value == Some(1.0)),
         Target::Field { .. } | Target::OutputSize { .. } | Target::DrawScale => {}
     }
-}
-
-/// The settings file's choice of raising texture requests after slow frames
-/// (`adaptive_streaming`, or `LARP_ADAPTIVE_MIP_LIMITS`), for `apps/larp`'s
-/// hook before the title runs.
-static ADAPTIVE_STREAMING: AtomicBool = AtomicBool::new(false);
-
-pub fn adaptive_streaming() -> bool {
-    ADAPTIVE_STREAMING.load(Ordering::Relaxed)
 }
 
 /// How one of the layer's own options stands, where it can say: a line
@@ -383,7 +380,6 @@ fn ours_status(target: Target) -> String {
         | Target::TextureFiltering
         | Target::EvenPacing
         | Target::KeptTextures
-        | Target::AdaptiveStreaming
         | Target::WaterLightFix
         | Target::Field { .. }
         | Target::OutputSize { .. } => String::new(),
@@ -770,7 +766,6 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::TextureFiltering
             | Target::EvenPacing
             | Target::KeptTextures
-            | Target::AdaptiveStreaming
             | Target::WaterLightFix => None,
         }
     }
@@ -815,7 +810,6 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::TextureFiltering
             | Target::EvenPacing
             | Target::KeptTextures
-            | Target::AdaptiveStreaming
             | Target::WaterLightFix => {}
         }
     }

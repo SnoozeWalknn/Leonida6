@@ -333,7 +333,7 @@ mod tests {
     /// Off (the default) hands the description back as it came.
     #[test]
     fn unset_leaves_the_descriptor_alone() {
-        if mode() != Mode::Off {
+        if mode() != Mode::Off || std::env::var_os(crate::aniso::SWITCH).is_some() {
             return; // the environment sets it
         }
         for d in [

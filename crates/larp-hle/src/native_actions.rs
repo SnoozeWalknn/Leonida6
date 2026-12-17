@@ -504,7 +504,6 @@ pub(crate) fn clear_wheel() {
 
 static BASE: AtomicUsize = AtomicUsize::new(0);
 static KBM_SUBSCRIBED: AtomicBool = AtomicBool::new(false);
-static TRIGGER_CONTEXT: AtomicU8 = AtomicU8::new(TriggerContext::Idle as u8);
 static SCRIPT_TRIGGERS: AtomicBool = AtomicBool::new(false);
 static STICK_CONTEXT: AtomicU8 = AtomicU8::new(StickContext::Idle as u8);
 static FRAME_COUNT: AtomicU64 = AtomicU64::new(0);
@@ -585,10 +584,6 @@ impl StickContext {
 
 pub(crate) fn right_stick_context(seat: impl FnOnce() -> crate::vehicle::Seat) -> StickContext {
     StickContext::resolve(STICK_CONTEXT.load(Ordering::Acquire), seat)
-}
-
-pub(crate) fn minigame_triggers_active() -> bool {
-    SCRIPT_TRIGGERS.load(Ordering::Acquire)
 }
 
 /// One coherent snapshot for the polling thread. Each nibble stores the
@@ -2163,7 +2158,8 @@ mod tests {
 }
 
 /// Whether a trigger minigame is on (partial pressure and literal routing).
-/// This build does not scan for minigames, so it stays `Idle`.
+/// The scan finds the scripted LT+RT pair (`Drill`); the workout `Digital` context
+/// needs a newer scan this build does not have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum TriggerContext {
@@ -2173,9 +2169,5 @@ pub(crate) enum TriggerContext {
 }
 
 pub(crate) fn trigger_context() -> TriggerContext {
-    match TRIGGER_CONTEXT.load(Ordering::Acquire) {
-        c if c == TriggerContext::Digital as u8 => TriggerContext::Digital,
-        c if c == TriggerContext::Drill as u8 => TriggerContext::Drill,
-        _ => TriggerContext::Idle,
-    }
+    if SCRIPT_TRIGGERS.load(Ordering::Acquire) { TriggerContext::Drill } else { TriggerContext::Idle }
 }
