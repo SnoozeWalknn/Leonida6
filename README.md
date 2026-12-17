@@ -47,6 +47,61 @@ Press **`F10`** anytime in-game to open the live overlay menu:
 | `F9` | Toggle live performance HUD (FPS, frame time, VRAM) |
 | `F7` | Switch camera perspective (first / third person) |
 | `F8` | Cycle vehicle camera auto-center mode |
+| `F5` | Toggle on-foot mouse and keyboard mode |
+| `F6` | Toggle cursor lock |
+| `[` / `]` | Lower / raise aim sensitivity |
+
+---
+
+## Keyboard & Mouse Controls
+
+The default layout follows GTA V on PC. Every key can be changed live in **F10 → Controls** or by editing `bindings.ini` next to `leonida6.exe` (several keys can share one action, separated by commas).
+
+### On foot
+
+| Key | Action |
+| :--- | :--- |
+| `W` `A` `S` `D` / Mouse | Move / look |
+| `Left click` / `Right click` | Fire / aim |
+| `Shift` | Sprint |
+| `Space` | Jump |
+| `Ctrl` | Crouch / stealth |
+| `C` or `Middle click` | Look behind |
+| `Q` (or `Mouse5`) | Take cover |
+| `Tab` / `Scroll wheel` | Weapon wheel / switch weapon |
+| `R` | Reload / melee attack |
+| `B` | Block / counter |
+| `F` | Enter or exit a vehicle |
+| `E` or `Right arrow` | Interact / open doors |
+| `G` | Throw grenade |
+| `X` | Swap aiming shoulder |
+| `Z` | Walk slowly (hold) |
+| `V` | View / camera |
+| `Esc` / `P` | Pause menu / pause |
+
+### In a vehicle
+
+| Key | Action |
+| :--- | :--- |
+| `W` `A` `S` `D` | Accelerate, steer, brake / reverse |
+| `Space` | Handbrake |
+| `N` | Horn (rebindable, for example to `E` in **F10 → Controls**) |
+| `H` | Headlights |
+| `Q` (hold) | Radio wheel / vehicle menu |
+| `Left arrow` / `Right arrow` | Radio wheel / next station |
+| `T` | Swing the car door or kick from a bike |
+| `Right click` | Aim from the vehicle |
+| `F` | Exit |
+
+### Aircraft
+
+| Key | Action |
+| :--- | :--- |
+| `Shift` / `Ctrl` | Pitch forward / back |
+| `Q` / `E` | Yaw left / right |
+| `G` | Landing gear |
+
+More flight keys (throttle, roll, fire) and every other binding are listed under **F10 → Controls**.
 
 ---
 
