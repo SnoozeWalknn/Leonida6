@@ -483,7 +483,7 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
     ControlMeta { key: "LookLeft", aliases: &[], label: "Right Stick Left (Minigame)", about: "Keyboard Right Stick left fallback (hotwiring/lockpicking).", default_text: "J" },
     ControlMeta { key: "LookRight", aliases: &[], label: "Right Stick Right (Minigame)", about: "Keyboard Right Stick right fallback (hotwiring/lockpicking).", default_text: "L" },
     ControlMeta { key: "RadioWheel", aliases: &["radio_wheel"], label: "Radio Wheel / Vehicle Menu", about: "While driving, hold to open the radio wheel / vehicle menu (D-pad Left). On foot the key keeps its normal action. Default Q.", default_text: "Q" },
-    ControlMeta { key: "Walk", aliases: &["walk"], label: "Walk Slowly (On Foot)", about: "Hold on foot to shorten the left stick and walk. WalkScale sets the speed (default 0.4).", default_text: "G" },
+    ControlMeta { key: "Walk", aliases: &["walk"], label: "Walk Slowly (On Foot)", about: "Hold on foot to shorten the left stick and walk. WalkScale sets the speed (default 0.4).", default_text: "Z" },
     ControlMeta { key: "LeftStickDrag", aliases: &["left_stick_drag"], label: "Left Stick Drag (Puzzles)", about: "Hold and move the mouse to steer the left stick in slide/drag/turn puzzles. The camera pauses while held.", default_text: "Mouse4" },
     ControlMeta { key: "RightStickDrag", aliases: &["right_stick_drag"], label: "Right Stick Drag (Puzzles)", about: "Hold and move the mouse to steer the right stick in slide/drag/turn/dial puzzles. StickDragRange is the mouse distance for full stick (default 400).", default_text: "R, Mouse5" },
     ControlMeta { key: "Pause", aliases: &["pause"], label: "Pause (Separate Key)", about: "Extra key that sends the game's Pause button (Start / Menu). Default none.", default_text: "none" },
@@ -533,7 +533,7 @@ AircraftGear = G
 Focus = CapsLock, Mouse4
 RightStickMouse = Alt
 RadioWheel = Q
-Walk = G
+Walk = Z
 LeftStickDrag = Mouse4
 RightStickDrag = R, Mouse5
 MoveUp = W
@@ -1146,7 +1146,7 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool, bool), String> {
         flight: FlightControls::default(),
         right_stick_mouse: 0x12,
         radio_wheel: b'Q',
-        walk: b'G',
+        walk: b'Z',
         walk_scale: 0.4,
         left_stick_drag: 5,
         right_stick_drag: vec![b'R', 6],
@@ -5407,9 +5407,7 @@ mod tests {
             control_seat(pilot, true, false, StickContext::Minigame),
         ] {
             let pad = flight_pad(&b, &[b'W', 0xA0, 0xA2, b'G'], seat, UiMode::None);
-            // G is also the default Walk key on foot, shortening the left stick.
-            let left_y = if seat == Seat::None { b.walk_scale } else { 1.0 };
-            assert_eq!((pad.right_trigger, pad.left_y, pad.buttons), (0.0, left_y, A | LEFT_STICK));
+            assert_eq!((pad.right_trigger, pad.left_y, pad.buttons), (0.0, 1.0, A | LEFT_STICK));
         }
         let menu = flight_pad(&b, b"WG", pilot, UiMode::Menu);
         assert_eq!((menu.right_trigger, menu.left_y, menu.buttons), (0.0, 1.0, 0));
@@ -5748,7 +5746,7 @@ mod tests {
 
         // Defaults include the LarpCity-style extras.
         let stock = stock_bindings();
-        assert_eq!((stock.radio_wheel, stock.walk, stock.left_stick_drag), (b'Q', b'G', 5));
+        assert_eq!((stock.radio_wheel, stock.walk, stock.left_stick_drag), (b'Q', b'Z', 5));
         assert_eq!(stock.right_stick_drag, vec![b'R', 6]);
         assert_eq!((stock.native_actions.block, stock.native_actions.vehicle_melee), (b'B', b'T'));
     }
