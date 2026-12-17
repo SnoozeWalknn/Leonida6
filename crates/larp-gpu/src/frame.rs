@@ -11,7 +11,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::object::{HRESULT, S_FALSE, S_OK, This};
@@ -69,14 +69,35 @@ struct Clock {
 
 static CLOCK: Mutex<Option<Clock>> = Mutex::new(None);
 static FRAME: AtomicU64 = AtomicU64::new(0);
-/// Live `frame_rate` override from F10 (`larp_hle::settings::asking`, issue #219):
-/// `(interval_us, until_frame)`. When the title commits a live `frame_rate` change,
-/// its `frame_settings_apply_display_q` reads the previous value and calls
-/// `SetFrameIntervalX` with the stale interval right before committing the new
-/// block. Applying the new interval immediately and correcting any stale
-/// `SetFrameIntervalX` during that commit window eliminates the 1-change lag.
-static LIVE_OVERRIDE_US: AtomicU64 = AtomicU64::new(0);
-static LIVE_OVERRIDE_UNTIL: AtomicU64 = AtomicU64::new(0);
+/// When the last frame began, for even pacing ([`even_pacing`]).
+static LAST_BEGIN: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Even pacing: frames begin at least one interval apart, never sooner to
+/// catch up (see [`wait`]). The settings file's `frame_pacing`, changed at
+/// once from the menu ([`set_even_pacing`]); where nothing set it,
+/// `LARP_EVEN_PACING=1`. Ported from LarpCity (`larpcity/larp` `87f90178`,
+/// from Zelbrad/VIda-LARP 6426a77).
+static EVEN: AtomicU8 = AtomicU8::new(EVEN_UNSET);
+const EVEN_UNSET: u8 = 2;
+
+/// Turns even pacing on or off from the next frame on.
+pub fn set_even_pacing(on: bool) {
+    if EVEN.swap(u8::from(on), Ordering::Relaxed) != u8::from(on) {
+        tracing::info!(on, "frame pacing: even (a frame begins at least one interval after the last, never sooner to catch up)");
+    }
+}
+
+fn even_pacing() -> bool {
+    match EVEN.load(Ordering::Relaxed) {
+        EVEN_UNSET => {
+            let on = std::env::var("LARP_EVEN_PACING").is_ok_and(|v| v.trim() == "1");
+            // A setting made meanwhile wins over the variable.
+            let _ = EVEN.compare_exchange(EVEN_UNSET, u8::from(on), Ordering::Relaxed, Ordering::Relaxed);
+            EVEN.load(Ordering::Relaxed) == 1
+        }
+        v => v == 1,
+    }
+}
 
 /// Applies a live `frame_rate` cap from the layer's F10 settings menu immediately
 /// and shields the clock against the title's stale `SetFrameIntervalX` calls
@@ -122,6 +143,11 @@ fn effective_interval_us(asked_us: u32) -> Duration {
         0 => SIXTIETH,
         us => Duration::from_micros(u64::from(us)),
     }
+}
+
+/// A frame every `1 / fps` second, to the nearest microsecond.
+fn interval_of(fps: u32) -> Duration {
+    Duration::from_micros((1_000_000u64 + u64::from(fps) / 2) / u64::from(fps))
 }
 
 fn clock() -> std::sync::MutexGuard<'static, Option<Clock>> {
@@ -222,7 +248,16 @@ pub(crate) extern "system" fn wait(
     // tick that passed: sleeping on to the next one cost 17 ms of every
     // 730 ms frame (one run: "2.0 frame waits sleeping 16.8 ms"). Polls (a
     // time-out shorter than a tick) answer as before.
-    if limit >= wait
+    let even = origin && !poll && even_pacing();
+    if even {
+        // Even pacing (`LARP_EVEN_PACING=1`): a frame begins one interval after the last one
+        // began, or at once if it is late, but never sooner. On the grid a late frame is
+        // followed by one begun at once to catch up (presents 14 ms apart after 45 ms ones at a
+        // 33 ms cap), which frame generation shows as a judder.
+        let begun = *LAST_BEGIN.lock().unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
+        wait = begun.map_or(Duration::ZERO, |b| (b + clock_interval()).saturating_duration_since(now));
+    } else if limit >= wait
         && tick > last(kind).load(Ordering::Relaxed) + 1
     {
         tick -= 1;
@@ -237,6 +272,13 @@ pub(crate) extern "system" fn wait(
     } else {
         sleep_then_spin(wait);
         last(kind).fetch_max(tick, Ordering::Relaxed);
+        if even {
+            // The begin kept on the even schedule when on time, moved to now when late.
+            let now = Instant::now();
+            let mut begun = LAST_BEGIN.lock().unwrap_or_else(|e| e.into_inner());
+            let target = begun.map_or(now, |b| b + clock_interval());
+            *begun = Some(if now.saturating_duration_since(target) < Duration::from_millis(2) { target } else { now });
+        }
         S_OK
     };
     #[cfg(feature = "diagnostics")]

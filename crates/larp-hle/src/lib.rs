@@ -12,10 +12,15 @@
 //! then the host if [`HostPolicy`] allows that DLL, then `Missing`.
 
 pub mod firstperson;
+pub mod fov;
 mod host;
+pub mod joinwake;
 pub mod modules;
+pub mod money;
 pub mod mouselook;
 pub mod native_actions;
+pub mod personal;
+mod personal_catalog;
 pub mod population;
 mod registry;
 pub mod rainrange;
@@ -42,6 +47,7 @@ pub use larp_gpu::sharpen;
 pub use larp_gpu::console;
 pub use larp_gpu::copyback;
 pub use larp_gpu::descriptor::translate_as_host;
+pub use larp_gpu::antilag;
 pub use larp_gpu::reflex;
 pub use larp_gpu::nvprofile;
 pub use modules::xmem::alias_pool_pages;

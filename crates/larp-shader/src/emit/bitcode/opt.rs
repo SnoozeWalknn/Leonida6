@@ -706,7 +706,9 @@ impl Module {
                     changed |= self.fold_uniform_wave_reads();
                     changed |= self.collapse_invariant_wave_waterfalls();
                 }
-                if passes & (FOLD | WIDE) == (FOLD | WIDE) {
+                // The cooperative scan is made for 32-lane waves (steps of 32 and the ballot's
+                // first word): a host whose waves may be 64 lanes (AMD) keeps the loop.
+                if passes & (FOLD | WIDE) == (FOLD | WIDE) && crate::emit::lower::host_max_wave() <= 32 {
                     changed |= self.rewrite_interval_scan_loops();
                 }
                 if !changed {

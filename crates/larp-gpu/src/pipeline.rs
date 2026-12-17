@@ -882,18 +882,32 @@ fn parse_skip_hashes(value: &str) -> Vec<String> {
         .collect()
 }
 
+/// `TV_Tiled_LocalLights`, the water's scattering of local lights: on some
+/// Radeon cards its translation leaves black tiles on the water by lit
+/// docks and boats; left out, the water loses only the lamps' underwater
+/// glow ([`skip_water_lights`]).
+const WATER_LIGHTS: &str = "6f225b641c5b0708";
+static SKIP_WATER_LIGHTS: AtomicBool = AtomicBool::new(false);
+
+/// Leaves out (or keeps) [`WATER_LIGHTS`]: the settings file's
+/// `water_light_fix`, given before the title runs.
+pub fn skip_water_lights(on: bool) {
+    SKIP_WATER_LIGHTS.store(on, Ordering::Relaxed);
+}
+
 fn skipped_shader(shaders: &[Arc<Shader>]) -> Option<&str> {
     static HASHES: OnceLock<Vec<String>> = OnceLock::new();
     let hashes = HASHES.get_or_init(|| {
         let value = std::env::var("LARP_SKIP_PIPELINES").unwrap_or_default();
         parse_skip_hashes(&value)
     });
-    if hashes.is_empty() || shaders.iter().any(|shader| shader.cull) {
+    let water = SKIP_WATER_LIGHTS.load(Ordering::Relaxed);
+    if (hashes.is_empty() && !water) || shaders.iter().any(|shader| shader.cull) {
         return None;
     }
     shaders
         .iter()
-        .find(|shader| hashes.contains(&shader.hash))
+        .find(|shader| hashes.contains(&shader.hash) || (water && shader.hash == WATER_LIGHTS))
         .map(|shader| shader.hash.as_str())
 }
 

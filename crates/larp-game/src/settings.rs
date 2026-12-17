@@ -33,6 +33,8 @@ pub enum Target {
     /// The driver's low latency mode (`larp_gpu::reflex`): 0 off, 1 on,
     /// 2 on with boost.
     Reflex,
+    /// AMD Radeon Anti-Lag 2 (`larp_gpu::antilag`): 0 off, 1 on.
+    AntiLag2,
     /// Native experimental Frame Warp & Async Reprojection (`larp_gpu::framewarp`):
     /// 0 off (default), 1 auto (NVIDIA Reflex 2 / Native), 2 nvidia, 3 native, 4 async.
     FrameWarp,
@@ -59,6 +61,9 @@ pub enum Target {
     FirstPerson,
     /// Horizontal field of view in whole degrees at 16:9. Default leaves the camera alone.
     FirstPersonFov,
+    /// The gameplay camera's horizontal field of view at 16:9 in one view,
+    /// degrees (`larp_hle::fov`, ported from LarpCity).
+    Fov(FovView),
     /// One of the title's screen effects ([`ScreenEffect`]): 0 left out, 1 kept (the
     /// title's own look).
     ScreenEffect(ScreenEffect),
@@ -80,6 +85,21 @@ pub enum Target {
     TrafficDensity,
     /// F9 performance overlay size relative to the monitor's text scale.
     PanelScale,
+    /// Anisotropic filtering forced on the title's samplers
+    /// (`larp_gpu::aniso::configure`): 0 off, 2 to 16.
+    TextureFiltering,
+    /// Frames begun at least one interval apart, never sooner to catch up
+    /// (`larp_gpu::frame::set_even_pacing`): 0 off, 1 on.
+    EvenPacing,
+    /// The most the kept mip textures hold on the card, in MiB
+    /// (`larp_gpu::mips::configure_kept`).
+    KeptTextures,
+    /// Texture requests raised after slow frames (`apps/larp`
+    /// `hooks::mip_counts`): 0 off, 1 on.
+    AdaptiveStreaming,
+    /// The water's scattering of local lights left out
+    /// (`larp_gpu::pipeline::skip_water_lights`): 0 off, 1 on.
+    WaterLightFix,
 }
 
 impl Target {
@@ -95,16 +115,23 @@ impl Target {
             Target::RayReconstruction => Some("off"),
             Target::Sharpener => Some("rcas"),
             Target::Reflex => Some("on"),
+            Target::AntiLag2 => Some("off"),
             Target::FrameWarp => Some("off"),
             Target::FrameGeneration => Some("off"),
             Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),
             Target::TextureDetail => Some("full"),
             Target::FirstPerson => Some("off"),
             Target::FirstPersonFov => Some("game"),
+            Target::Fov(_) => Some("the title's own"),
             Target::ScreenEffect(_) => Some("on"),
             Target::DisplayMode => Some("borderless"),
             Target::Hdr => Some("off"),
             Target::DrawScale | Target::CrowdDensity | Target::TrafficDensity | Target::PanelScale => Some("100%"),
+            Target::TextureFiltering
+            | Target::EvenPacing
+            | Target::AdaptiveStreaming
+            | Target::WaterLightFix => Some("off"),
+            Target::KeptTextures => Some("automatic, 128 to 512 MB"),
         }
     }
 
@@ -115,6 +142,7 @@ impl Target {
             Target::Field { .. } | Target::OutputSize { .. } | Target::DrawScale => true,
             Target::UpscalerScale
             | Target::Reflex
+            | Target::AntiLag2
             | Target::FrameWarp
             | Target::Upscaler
             | Target::Sharpening
@@ -125,14 +153,29 @@ impl Target {
             | Target::TextureDetail
             | Target::FirstPerson
             | Target::FirstPersonFov
+            | Target::Fov(_)
             | Target::ScreenEffect(_)
             | Target::DisplayMode
             | Target::Hdr
             | Target::CrowdDensity
             | Target::TrafficDensity
-            | Target::PanelScale => false,
+            | Target::PanelScale
+            | Target::TextureFiltering
+            | Target::EvenPacing
+            | Target::KeptTextures
+            | Target::AdaptiveStreaming
+            | Target::WaterLightFix => false,
         }
     }
+}
+
+/// The gameplay views that each have a field of view of their own (`larp_hle::fov`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FovView {
+    ThirdOnFoot,
+    ThirdVehicle,
+    FirstOnFoot,
+    FirstVehicle,
 }
 
 /// One of the title's screen effects the layer can leave out ([`Target::ScreenEffect`]).
@@ -313,6 +356,22 @@ macro_rules! degrees {
     };
 }
 
+/// Every whole frame rate from 20 to 240: the title makes its frame
+/// interval and its game timer's least step from the cap, and the layer's
+/// frame clock (`larp_gpu::frame`) paces any interval.
+const FRAME_RATES: &[Choice] = degrees![
+    20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,
+    48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75,
+    76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102,
+    103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124,
+    125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146,
+    147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168,
+    169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190,
+    191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212,
+    213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234,
+    235, 236, 237, 238, 239, 240,
+];
+
 const SWITCH: &[Choice] = &[c("off", 0.0), c("on", 1.0)];
 /// The title's quality levels (its enum table 0x146D70D18 also has
 /// Custom 4 and Special 5, which are not offered).
@@ -331,6 +390,7 @@ const DRAW_SCALE: &[Choice] = &[
     c("150%", 1.50),
 ];
 const PANEL_SCALES: &[Choice] = &[
+    c("50%", 0.50),
     c("75%", 0.75),
     c("100%", 1.0),
     c("125%", 1.25),
@@ -352,6 +412,24 @@ const DENSITY_SCALE: &[Choice] = &[
     c("150%", 1.50),
 ];
 
+/// Horizontal degrees at 16:9; `default` (the title's own, about 79) is the
+/// narrowest (`larp_hle::fov`, ported from LarpCity).
+const FOV: &[Choice] = &[
+    c("80", 80.0),
+    c("85", 85.0),
+    c("90", 90.0),
+    c("95", 95.0),
+    c("100", 100.0),
+    c("105", 105.0),
+    c("110", 110.0),
+    c("115", 115.0),
+    c("120", 120.0),
+];
+
+const fn fov(key: &'static str, label: &'static str, about: &'static str, view: FovView) -> Setting {
+    Setting { key, page: Page::Picture, label, about, target: Target::Fov(view), choices: FOV, when: When::Now, env: None }
+}
+
 const fn field(at: usize, kind: Kind) -> Target {
     Target::Field { at, kind }
 }
@@ -366,6 +444,38 @@ const fn untested(
     when: When,
 ) -> Setting {
     Setting { key, page: Page::Untested, label, about, target: field(at, kind), choices, when, env: None }
+}
+
+/// Keys LarpCity (`larpcity/larp`) renamed so that its file's key spells
+/// the menu's label (LarpCity's key, ours). A LarpCity `settings.ini` then
+/// loads here as it is: the line is read, and saved again, under our key.
+pub const LARPCITY_KEYS: &[(&str, &str)] = &[
+    ("object_detail_distance", "lod_scale"),
+    ("texture_distance_all", "tex_lod_scale_global"),
+    ("texture_distance_high_mat", "tex_lod_scale_mat_high"),
+    ("texture_distance_medium_mat", "tex_lod_scale_mat_med"),
+    ("texture_distance_low_mat", "tex_lod_scale_mat_low"),
+    ("texture_distance_buildings", "tex_lod_scale_buildings"),
+    ("texture_distance_objects", "tex_lod_scale_objects"),
+    ("texture_distance_hd_models", "tex_lod_scale_hd"),
+    ("texture_distance_lone_hd", "tex_lod_scale_orphan_hd"),
+    ("texture_distance_distant", "tex_lod_scale_lod"),
+    ("texture_distance_far_1", "tex_lod_scale_slod1"),
+    ("texture_distance_far_2", "tex_lod_scale_slod2"),
+    ("texture_distance_far_3", "tex_lod_scale_slod3"),
+    ("texture_distance_far_4", "tex_lod_scale_slod4"),
+    ("texture_upgrades_a_frame", "max_tex_upgrades_per_frame"),
+    ("decoration_texture_shift", "decoration_resolution_shift"),
+    ("texture_level_bias", "manual_mip_bias"),
+    ("people_texture_limit", "ped_max_texture_quality"),
+    ("people_props_texture_limit", "ped_prop_max_texture_quality"),
+    ("vehicle_texture_limit", "vehicle_max_texture_quality"),
+    ("weapon_texture_limit", "weapon_max_texture_quality"),
+];
+
+/// Our key for one of LarpCity's renamed keys; none for any other key.
+pub fn from_larpcity_key(key: &str) -> Option<&'static str> {
+    LARPCITY_KEYS.iter().find(|(theirs, _)| *theirs == key).map(|&(_, ours)| ours)
 }
 
 /// Every option: those of the file and the menu in their order there, and
@@ -436,7 +546,7 @@ pub const SETTINGS: &[Setting] = &[
         // target interval and the game timer's least step from it at
         // every apply.
         target: field(0x660, Kind::U32),
-        choices: &[c("20", 20.0), c("30", 30.0), c("40", 40.0), c("60", 60.0)],
+        choices: FRAME_RATES,
         when: When::Now,
         env: Some("LARP_FRAME_RATE"),
     },
@@ -523,7 +633,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "frame_generator",
         page: Page::Picture,
         label: "Frame generator",
-        about: "What generates the pictures between the title's frames: NVIDIA DLSS frame generation (Streamline; RTX 40/50 or MFG-Unlocker), AMD FSR (2x on any card), or Intel XeSS (2x on NVIDIA/AMD, 2x-4x on Intel Arc; libxess_fg.dll + libxell.dll in xess\\ beside vodka.exe; takes effect on restart).",
+        about: "What generates the pictures between the title's frames: NVIDIA DLSS frame generation (Streamline; RTX 40/50 or MFG-Unlocker), AMD FSR (2x on any card), or Intel XeSS (2x on NVIDIA/AMD, 2x-4x on Intel Arc; libxess_fg.dll + libxell.dll in xess\\ beside leonida6.exe; takes effect on restart).",
         target: Target::FrameGenerator,
         choices: &[c("dlss", 1.0), c("fsr", 2.0), c("xess", 3.0)],
         when: When::Now,
@@ -538,6 +648,26 @@ pub const SETTINGS: &[Setting] = &[
         choices: &[c("off", 0.0), c("on", 1.0), c("boost", 2.0)],
         when: When::Now,
         env: Some("LARP_REFLEX"),
+    },
+    Setting {
+        key: "antilag2",
+        page: Page::Picture,
+        label: "AMD Anti-Lag 2",
+        about: "The driver starts each frame's game tick as late as the card can take the frame, so what the pad does shows sooner. AMD cards. Off by itself while frame generation runs.",
+        target: Target::AntiLag2,
+        choices: &[c("off", 0.0), c("on", 1.0)],
+        when: When::Now,
+        env: Some("LARP_ANTILAG2"),
+    },
+    Setting {
+        key: "frame_pacing",
+        page: Page::Picture,
+        label: "Even frame pacing",
+        about: "Each frame starts one frame-time after the last, never sooner to catch up after a slow one: steadier motion with FreeSync and frame generation.",
+        target: Target::EvenPacing,
+        choices: SWITCH,
+        when: When::Now,
+        env: Some("LARP_EVEN_PACING"),
     },
     Setting {
         key: "frame_warp",
@@ -558,6 +688,55 @@ pub const SETTINGS: &[Setting] = &[
         choices: &[c("full", 0.0), c("1 level down", 1.0), c("2 levels down", 2.0)],
         when: When::Now,
         env: Some("LARP_TEXTURE_DETAIL"),
+    },
+    Setting {
+        key: "texture_filtering",
+        page: Page::Picture,
+        label: "Texture filtering",
+        about: "Anisotropic filtering forced on the title's textures, so roads and ground at a glancing angle stay sharp. Shadow and point samplers are left alone.",
+        target: Target::TextureFiltering,
+        choices: &[c("off", 0.0), c("2x", 2.0), c("4x", 4.0), c("8x", 8.0), c("16x", 16.0)],
+        when: When::Start("the title makes its samplers once, at start"),
+        env: Some("LARP_ANISO"),
+    },
+    Setting {
+        key: "kept_textures",
+        page: Page::Picture,
+        label: "Texture memory kept",
+        about: "Card memory for streamed texture detail kept after the title lets it go, so turning back shows it sharp at once. Dropped first when memory runs short.",
+        target: Target::KeptTextures,
+        choices: &[
+            c("1 GB", 1024.0),
+            c("1.5 GB", 1536.0),
+            c("2 GB", 2048.0),
+            c("2.5 GB", 2560.0),
+            c("3 GB", 3072.0),
+            c("4 GB", 4096.0),
+            c("5 GB", 5120.0),
+            c("6 GB", 6144.0),
+        ],
+        when: When::Start("the texture store takes its limit once, at its first texture"),
+        env: Some("LARP_KEPT_MIPS_MB"),
+    },
+    Setting {
+        key: "adaptive_streaming",
+        page: Page::Picture,
+        label: "Adaptive streaming",
+        about: "Experimental: after two slow frames, up to four times the texture requests a frame, so blurry textures sharpen sooner. Back to normal when memory is short.",
+        target: Target::AdaptiveStreaming,
+        choices: SWITCH,
+        when: When::Start("the title's code is patched for it once, before it runs"),
+        env: Some("LARP_ADAPTIVE_MIP_LIMITS"),
+    },
+    Setting {
+        key: "water_light_fix",
+        page: Page::Picture,
+        label: "Water dock-light fix",
+        about: "Leaves out the water's glow from nearby lamps, whose translation draws black tiles on the water by lit docks and boats on some Radeon cards.",
+        target: Target::WaterLightFix,
+        choices: SWITCH,
+        when: When::Start("the title's pipelines are made with it, at start"),
+        env: None,
     },
     Setting {
         key: "depth_of_field",
@@ -595,6 +774,10 @@ pub const SETTINGS: &[Setting] = &[
         when: When::Now,
         env: None,
     },
+    fov("fov_third_on_foot", "FOV: third person, on foot", "Width of the view behind the character on foot, in horizontal degrees at 16:9. Default is the title's own. Game build 1.0.2.1 only.", FovView::ThirdOnFoot),
+    fov("fov_third_vehicle", "FOV: third person, vehicle", "Width of the view behind a vehicle you are in, in horizontal degrees at 16:9. Default is the title's own. Game build 1.0.2.1 only.", FovView::ThirdVehicle),
+    fov("fov_first_on_foot", "FOV: first person, on foot", "Width of the first-person view on foot, in horizontal degrees at 16:9. Default is the title's own. Game build 1.0.2.1 only.", FovView::FirstOnFoot),
+    fov("fov_first_vehicle", "FOV: first person, vehicle", "Width of the first-person view in a vehicle, in horizontal degrees at 16:9. Default is the title's own. Game build 1.0.2.1 only.", FovView::FirstVehicle),
     Setting {
         key: "vignette",
         page: Page::Picture,
@@ -772,10 +955,15 @@ pub const SETTINGS: &[Setting] = &[
         when: When::Now,
         env: Some("LARP_PANEL_SCALE"),
     },
+    // Found in the title's parser metadata (member names as joaat hashes, the
+    // QUALITY enum table 0x146D70D18), in the settings block's order: each
+    // sits in a gap between offsets the options around it already name.
+    untested("ambient_lighting_quality", "Ambient lighting quality", "Quality of the ambient lighting (graphics.ambientLightingQuality).", 0x494, Kind::I32, QUALITY, When::Reset),
     untested("desired_fps", "Desired frame rate", "A frame rate the title keeps beside the cap; no reader of it was found.", 0x49c, Kind::U32, &[c("30", 30.0), c("40", 40.0), c("60", 60.0)], When::Now),
     untested("directional_shadow_quality", "Sun shadow quality", "Quality of the sun's shadows.", 0x4a0, Kind::I32, QUALITY, When::Reset),
     untested("global_illumination_quality", "Global illumination quality", "Quality of the global illumination.", 0x4a8, Kind::I32, QUALITY, When::Reset),
     untested("graphics_quality_preset", "Graphics quality preset", "The title's graphics preset number; no reader of it was found.", 0x4ac, Kind::F32, &[c("0", 0.0), c("1", 1.0), c("2", 2.0), c("3", 3.0)], When::Now),
+    untested("hair_quality", "Hair quality", "Quality of hair (graphics.hairQuality).", 0x4b0, Kind::I32, QUALITY, When::Reset),
     untested("lighting_quality", "Lighting quality", "Quality of the lighting.", 0x4b4, Kind::I32, QUALITY, When::Now),
     untested("local_shadow_quality", "Local shadow quality", "Quality of the shadows of local lights.", 0x4b8, Kind::I32, QUALITY, When::Reset),
     untested("mirror_quality", "Mirror quality", "Quality of mirror reflections.", 0x4bc, Kind::I32, QUALITY, When::Reset),
@@ -795,11 +983,11 @@ pub const SETTINGS: &[Setting] = &[
     untested("deepsurface_quality", "Deep surface quality", "Quality of deep surfaces (snow, mud, sand that deforms).", 0x508, Kind::I32, QUALITY, When::Reset),
     untested("directional_screen_space_shadow_quality", "Sun screen-space shadows", "Quality of the sun's screen-space shadows.", 0x50c, Kind::F32, &[c("0", 0.0), c("1", 1.0), c("2", 2.0), c("3", 3.0)], When::Now),
     untested("fur_display_quality", "Fur display quality", "Quality of fur.", 0x514, Kind::I32, QUALITY, When::Now),
-    untested("grass_lod", "Grass detail distance", "Distance scale of grass detail.", 0x518, Kind::F32, &[c("0.25", 0.25), c("0.5", 0.5), c("0.75", 0.75), c("1", 1.0), c("1.5", 1.5), c("2", 2.0), c("4", 4.0)], When::Now),
+    untested("grass_lod", "Grass detail distance", "Distance scale of grass detail.", 0x518, Kind::F32, &[c("0.25", 0.25), c("0.5", 0.5), c("0.75", 0.75), c("1", 1.0), c("1.25", 1.25), c("1.5", 1.5), c("2", 2.0), c("4", 4.0)], When::Now),
     untested("hair_gpu_memory_budget", "Hair memory budget", "Memory budget of hair on the card.", 0x51c, Kind::I32, QUALITY, When::Now),
     untested("hair_simulation_quality", "Hair simulation quality", "Quality of the hair simulation.", 0x520, Kind::I32, QUALITY, When::Now),
-    untested("lod_scale", "Object detail distance", "Distance scale of object detail.", 0x524, Kind::F32, &[c("0.25", 0.25), c("0.5", 0.5), c("0.75", 0.75), c("1", 1.0), c("1.5", 1.5), c("2", 2.0), c("4", 4.0)], When::Now),
-    untested("tex_lod_scale_global", "Texture distance, all", "Texture detail distance scale, all textures.", 0x528, Kind::F32, &[c("0.25", 0.25), c("0.5", 0.5), c("0.75", 0.75), c("1", 1.0), c("1.5", 1.5), c("2", 2.0), c("4", 4.0)], When::Now),
+    untested("lod_scale", "Object detail distance", "Distance scale of object detail.", 0x524, Kind::F32, &[c("0.25", 0.25), c("0.5", 0.5), c("0.75", 0.75), c("1", 1.0), c("1.25", 1.25), c("1.5", 1.5), c("2", 2.0), c("4", 4.0)], When::Now),
+    untested("tex_lod_scale_global", "Texture distance, all", "Texture detail distance scale, all textures.", 0x528, Kind::F32, &[c("0.25", 0.25), c("0.5", 0.5), c("0.75", 0.75), c("1", 1.0), c("1.25", 1.25), c("1.5", 1.5), c("2", 2.0), c("4", 4.0)], When::Now),
     untested("tex_lod_scale_mat_high", "Texture distance, high mat.", "Texture detail distance scale, high-detail materials.", 0x52c, Kind::F32, &[c("0.0625", 0.0625), c("0.125", 0.125), c("0.1875", 0.1875), c("0.25", 0.25), c("0.375", 0.375), c("0.5", 0.5), c("1", 1.0)], When::Now),
     untested("tex_lod_scale_mat_med", "Texture distance, medium mat.", "Texture detail distance scale, medium-detail materials.", 0x530, Kind::F32, &[c("0.125", 0.125), c("0.25", 0.25), c("0.375", 0.375), c("0.5", 0.5), c("0.75", 0.75), c("1", 1.0), c("2", 2.0)], When::Now),
     untested("tex_lod_scale_mat_low", "Texture distance, low mat.", "Texture detail distance scale, low-detail materials.", 0x534, Kind::F32, &[c("0.25", 0.25), c("0.5", 0.5), c("0.75", 0.75), c("1", 1.0), c("1.5", 1.5), c("2", 2.0), c("4", 4.0)], When::Now),
@@ -816,6 +1004,7 @@ pub const SETTINGS: &[Setting] = &[
     untested("max_tex_upgrades_per_frame", "Texture upgrades a frame", "Texture detail upgrades the streamer makes a frame at most.", 0x560, Kind::I32, &[c("1", 1.0), c("2", 2.0), c("5", 5.0), c("10", 10.0), c("20", 20.0), c("40", 40.0)], When::Now),
     untested("texture_streaming_quality", "Texture streaming quality", "Quality of texture streaming.", 0x564, Kind::I32, QUALITY, When::Now),
     untested("lens_flares_screen_res_div_exponent", "Lens flare resolution shift", "Resolution of lens flares, as a power-of-two division of the screen.", 0x568, Kind::I32, &[c("0", 0.0), c("1", 1.0), c("2", 2.0), c("3", 3.0), c("4", 4.0)], When::Now),
+    untested("particle_lighting_quality", "Particle lighting quality", "Quality of the lighting of particles (advancedGraphics.particleLightingQuality).", 0x578, Kind::I32, QUALITY, When::Reset),
     untested("ped_max_texture_quality", "People texture limit", "Highest texture quality of people.", 0x57c, Kind::I32, QUALITY, When::Now),
     untested("ped_prop_max_texture_quality", "People props texture limit", "Highest texture quality of people's props.", 0x580, Kind::I32, QUALITY, When::Now),
     untested("pom_quality", "Parallax occlusion quality", "Quality of parallax occlusion mapping.", 0x584, Kind::I32, QUALITY, When::Now),
@@ -831,6 +1020,8 @@ pub const SETTINGS: &[Setting] = &[
     untested("shadow_soft_shadows", "Soft shadows", "Soft shadows.", 0x5ac, Kind::I32, QUALITY, When::Reset),
     untested("sharpen_intensity", "Sharpening strength (adv.)", "A second sharpening strength, of the advanced part; no reader of it was found.", 0x5b4, Kind::F32, &[c("0", 0.0), c("0.25", 0.25), c("0.5", 0.5), c("0.75", 0.75), c("1", 1.0), c("1.25", 1.25), c("1.5", 1.5), c("2", 2.0)], When::Now),
     untested("ssro_sample_count", "Screen-space samples", "Samples of the screen-space reflection and occlusion.", 0x5b8, Kind::I32, &[c("1", 1.0), c("2", 2.0), c("4", 4.0), c("8", 8.0)], When::Now),
+    untested("terrain_quality", "Terrain quality", "Quality of the terrain (advancedGraphics.terrainQuality).", 0x5bc, Kind::I32, QUALITY, When::Reset),
+    untested("terrain_shadow_quality", "Terrain shadow quality", "Quality of the terrain's shadows (advancedGraphics.terrainShadowQuality).", 0x5c0, Kind::I32, QUALITY, When::Reset),
     untested("transfer_queues_enabled", "Transfer queues", "Lets the title use its transfer queues.", 0x5c4, Kind::Bool, SWITCH, When::Now),
     untested("tree_quality", "Tree quality", "Quality of trees.", 0x5c8, Kind::I32, QUALITY, When::Now),
     untested("tree_tessellation_enabled", "Tree tessellation", "Tessellation of trees.", 0x5cc, Kind::Bool, SWITCH, When::Now),
@@ -839,11 +1030,13 @@ pub const SETTINGS: &[Setting] = &[
     untested("vehicle_max_texture_quality", "Vehicle texture limit", "Highest texture quality of vehicles.", 0x5d8, Kind::I32, QUALITY, When::Now),
     untested("vehicle_hd_count", "High-detail vehicles", "Vehicles in high detail at once.", 0x5dc, Kind::I32, &[c("0", 0.0), c("1", 1.0), c("2", 2.0), c("3", 3.0), c("4", 4.0), c("6", 6.0), c("8", 8.0)], When::Now),
     untested("volumetrics_lighting_quality", "Volumetric lighting quality", "Quality of the lighting of volumetric effects.", 0x5e0, Kind::I32, QUALITY, When::Reset),
+    untested("volumetrics_raymarch_quality", "Volumetric ray-march quality", "Quality of the volumetric effects' ray marching (advancedGraphics.volumetricsRaymarchQuality).", 0x5e4, Kind::I32, QUALITY, When::Reset),
     untested("volumetrics_raymarch_resolution_unclamped", "Volumetric full resolution", "Ray marching of volumetric effects at an unclamped resolution.", 0x5e8, Kind::Bool, SWITCH, When::Reset),
     untested("water_lighting_quality", "Water lighting quality", "Quality of the lighting of water.", 0x5ec, Kind::I32, QUALITY, When::Reset),
     untested("water_reflection_res_x", "Water reflection width", "Width of the water reflection.", 0x5f0, Kind::I32, &[c("256", 256.0), c("512", 512.0), c("1024", 1024.0), c("2048", 2048.0)], When::Now),
     untested("water_reflection_res_y", "Water reflection height", "Height of the water reflection.", 0x5f4, Kind::I32, &[c("128", 128.0), c("256", 256.0), c("512", 512.0), c("1024", 1024.0)], When::Now),
     untested("water_reflection_ssr", "Water screen-space reflection", "Screen-space reflections on water.", 0x5f8, Kind::Bool, SWITCH, When::Now),
+    untested("water_reflection_quality", "Water reflection quality", "Quality of the water's reflection (advancedGraphics.waterReflectionQuality).", 0x5fc, Kind::I32, QUALITY, When::Reset),
     untested("water_simulation_quality", "Water simulation quality", "Quality of the water simulation.", 0x604, Kind::I32, QUALITY, When::Reset),
     untested("water_surface_wave_sim_quality", "Water wave simulation", "Quality of the water surface wave simulation.", 0x608, Kind::I32, QUALITY, When::Now),
     untested("water_tessellation_quality", "Water tessellation", "Tessellation of water.", 0x60c, Kind::I32, QUALITY, When::Now),
@@ -854,6 +1047,21 @@ pub const SETTINGS: &[Setting] = &[
     untested("timecycle_quality", "Time-of-day quality", "Quality of the time-of-day effects.", 0x61c, Kind::I32, QUALITY, When::Now),
     untested("manual_mip_bias", "Texture level bias", "Texture level bias added by hand (below 0 sharper, above 0 blurrier).", 0x620, Kind::F32, &[c("-2", -2.0), c("-1", -1.0), c("-0.5", -0.5), c("0", 0.0), c("0.5", 0.5), c("1", 1.0)], When::Now),
 ];
+
+#[cfg(test)]
+mod larpcity_key_tests {
+    use super::{LARPCITY_KEYS, SETTINGS, from_larpcity_key};
+
+    #[test]
+    fn a_larpcity_key_leads_to_one_of_our_options_and_is_no_option_itself() {
+        for &(theirs, ours) in LARPCITY_KEYS {
+            assert!(SETTINGS.iter().any(|s| s.key == ours), "{ours} is no option");
+            assert!(SETTINGS.iter().all(|s| s.key != theirs), "{theirs} is an option already");
+            assert_eq!(from_larpcity_key(theirs), Some(ours));
+        }
+        assert_eq!(from_larpcity_key("lod_scale"), None);
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -938,8 +1146,8 @@ mod tests {
         assert_eq!(def.when, When::Now);
         assert_eq!(def.env, Some("LARP_PANEL_SCALE"));
         assert!(def.label.len() < 32 && lines(def.about, 74) <= 2);
-        assert_eq!(def.choices.len(), 5);
-        for (choice, percent) in def.choices.iter().zip([75, 100, 125, 150, 200]) {
+        assert_eq!(def.choices.len(), 6);
+        for (choice, percent) in def.choices.iter().zip([50, 75, 100, 125, 150, 200]) {
             assert_eq!(choice.text, format!("{percent}%"));
             assert_eq!(choice.value, f64::from(percent) / 100.0);
         }

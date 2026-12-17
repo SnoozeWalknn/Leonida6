@@ -2,7 +2,7 @@
 # Shared by run.sh and setup.sh. Adapted from XiRIseven's #204 and LarpCity.
 # shellcheck shell=bash
 
-die() { printf 'VODKA: %s\n' "$*" >&2; exit 1; }
+die() { printf 'Leonida 6: %s\n' "$*" >&2; exit 1; }
 
 linux_path() {
     local path
@@ -32,7 +32,7 @@ state_path() {
 layout() {
     local target candidate
     root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
-    if [[ -f $root/vodka.exe ]]; then
+    if [[ -f $root/leonida6.exe ]]; then
         bin=$root
         shaders=$root/shader-replace
     else
@@ -43,13 +43,17 @@ layout() {
     fi
     bin=$(linux_path "$bin")
     shaders=$(linux_path "$shaders")
-    [[ -f $bin/vodka.exe && -r $bin/vodka.exe ]] ||
-        die "Missing $bin/vodka.exe. Extract the complete portable ZIP or build with bash linux/build.sh."
+    [[ -f $bin/leonida6.exe && -r $bin/leonida6.exe ]] ||
+        die "Missing $bin/leonida6.exe. Extract the complete portable ZIP or build with bash linux/build.sh."
+    if [[ -n ${LEONIDA6_EXPECTED_CORE:-} ]]; then
+        [[ $bin/leonida6.exe == "$LEONIDA6_EXPECTED_CORE" && ! -L $bin/leonida6.exe ]] ||
+            die 'The selected runtime changed. Check the installation.'
+    fi
     compiler=$bin/d3dcompiler_47.dll
     for candidate in "$bin"/[dD]3[dD][cC][oO][mM][pP][iI][lL][eE][rR]_47.[dD][lL][lL]; do
         [[ -e $candidate || -L $candidate ]] || continue
         [[ ! -e $compiler || $compiler -ef $candidate ]] ||
-            die "Multiple copies of d3dcompiler_47.dll in $bin. Use a clean VODKA folder."
+            die "Multiple copies of d3dcompiler_47.dll in $bin. Use a clean Leonida 6 folder."
         compiler=$candidate
     done
     compiler_sha=3e56c1a0867aa04cbca948b3664fcac5d51275865cd044a45a3fd6ce636ee914
@@ -62,6 +66,8 @@ matches_hash() {
     [[ ${digest%% *} == "$2" ]]
 }
 
+# HadesX23 (Leonida 6 #1103) recommends GE-Proton 11-16 or newer. Compare
+# versions across all Steam installs before choosing a fallback.
 find_proton() {
     local steam candidate
     if [[ -n ${PROTONPATH:-} ]]; then
@@ -79,7 +85,17 @@ find_proton() {
         done < <(printf '%s\n' "$steam"/compatibilitytools.d/GE-Proton* | sort -Vr
                  printf '%s\n' "$steam/steamapps/common/Proton - Experimental")
     done
-    die 'Install GE-Proton or Proton Experimental and set PROTONPATH to its directory.'
+    if ((best_major > 11 || (best_major == 11 && best_minor >= 16))); then
+        linux_path "$best"
+    elif [[ -n $experimental ]]; then
+        linux_path "$experimental"
+    elif [[ -n $best || -n $unversioned ]]; then
+        candidate=${best:-$unversioned}
+        printf 'Leonida 6: Using %s. Prefer GE-Proton 11-16 or later, or Proton Experimental.\n' "${candidate##*/}" >&2
+        linux_path "$candidate"
+    else
+        die 'Install GE-Proton or Proton Experimental and set PROTONPATH to its directory.'
+    fi
 }
 
 # An x86 DLL in the 64-bit search path can have the expected name. Verify
@@ -100,16 +116,19 @@ check_wine_dll() {
     [[ -f $dll ]] || dll=$WINEPREFIX/drive_c/windows/system32/$1.dll
     if [[ ! -f $dll || ! -s $dll || ! -r $dll ]] || ! is_x64_pe "$dll" 2>/dev/null ||
         dd if="$dll" bs=16 skip=4 count=1 status=none | LC_ALL=C grep -aqFx 'Wine builtin DLL'; then
-        die "Missing native $1.dll. Configure x64 vkd3d-proton (D3D12) and DXVK (DXGI) in $WINEPREFIX or beside vodka.exe."
+        die "Missing native $1.dll. Configure x64 vkd3d-proton (D3D12) and DXVK (DXGI) in $WINEPREFIX or beside leonida6.exe."
     fi
 }
 
 runner_paths() {
     local base
-    base=${XDG_DATA_HOME:-$HOME/.local/share}/vodka
+    [[ ${HOME:-} == /* ]] || die 'Set HOME to an absolute Linux path.'
+    [[ ${XDG_DATA_HOME:-} == /* ]] || XDG_DATA_HOME=$HOME/.local/share
+    [[ ${XDG_CACHE_HOME:-} == /* ]] || XDG_CACHE_HOME=$HOME/.cache
+    base=$XDG_DATA_HOME/leonida6
     data=$(state_path "${LARP_LINUX_DATA:-${LARP_DATA_DIR:-$base/data}}")
-    cache=$(state_path "${LARP_LINUX_CACHE:-${LARP_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/vodka}}")
-    runner=${VODKA_RUNNER:-proton}
+    cache=$(state_path "${LARP_LINUX_CACHE:-${LARP_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/leonida6}}")
+    runner=${LEONIDA6_RUNNER:-proton}
     WINEPREFIX=$(state_path "${WINEPREFIX:-$base/$runner}")
     export WINEPREFIX
     [[ $data/ != "$cache/"* && $cache/ != "$data/"* ]] ||
@@ -131,7 +150,7 @@ runner_paths() {
             check_wine_dll d3d12core
             check_wine_dll dxgi
             ;;
-        *) die 'VODKA_RUNNER must be proton or wine.' ;;
+        *) die 'LEONIDA6_RUNNER must be proton or wine.' ;;
     esac
     command_path=$(realpath -s -- "$command_path")
 }
@@ -148,7 +167,7 @@ preflight() {
     done
     runner_paths
     if ! matches_hash "$compiler" "$compiler_sha"; then
-        [[ ! -e $compiler && ! -L $compiler ]] || die "Unexpected compiler at $compiler. Use a clean VODKA folder."
+        [[ ! -e $compiler && ! -L $compiler ]] || die "Unexpected compiler at $compiler. Use a clean Leonida 6 folder."
         matches_hash "$WINEPREFIX/drive_c/windows/system32/d3dcompiler_47.dll" "$compiler_sha" ||
             matches_hash "$WINEPREFIX/pfx/drive_c/windows/system32/d3dcompiler_47.dll" "$compiler_sha" ||
             die 'Missing Microsoft shader compiler. Run bash linux/setup.sh --install-compiler.'

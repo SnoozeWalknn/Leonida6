@@ -1,7 +1,7 @@
 # Run with Windows PowerShell. Exercises the real packager without Cargo, DXC or NSIS.
 $ErrorActionPreference = 'Stop'
 $temp = [IO.Path]::GetTempPath()
-$fixture = Join-Path $temp ('vodka-package-[local]-' + [guid]::NewGuid().ToString('N'))
+$fixture = Join-Path $temp ('leonida6-package-[local]-' + [guid]::NewGuid().ToString('N'))
 $packager = Join-Path $fixture 'scripts\build-release.ps1'
 $target = Join-Path $fixture 'target'
 
@@ -55,9 +55,22 @@ try {
     }
     Set-FixtureFile "target/$odName" ('2' * 32)
     Set-FixtureFile 'target/shader-replace/nvidia-od/bbbbbbbbbbbbbbbb.compute.dxil' 'unrelated'
-    $id = 'VODKA-BUILD-ID:aaaaaaaaaaaa-20260101000000;'
-    Set-FixtureFile 'target/x86_64-pc-windows-msvc/release/vodka.exe' $id
+    $id = 'LEONIDA6-BUILD-ID:aaaaaaaaaaaa-20260101000000;'
+    Set-FixtureFile 'target/x86_64-pc-windows-msvc/release/leonida6.exe' $id
     Set-FixtureFile 'target/launcher/release/larp-launcher.exe' $id
+    $native = Join-Path $target 'linux launcher'
+    $header = [byte[]]::new(64)
+    $header[0] = 127
+    [Text.Encoding]::ASCII.GetBytes('ELF').CopyTo($header, 1)
+    $header[4] = 2
+    $header[5] = 1
+    $header[6] = 1
+    $header[16] = 3
+    $header[18] = 62
+    $stamp = $id + 'LEONIDA6-SOURCE:' + ('a' * 40) + ':1.2.3;'
+    $elf = [byte[]]($header + [Text.Encoding]::ASCII.GetBytes($stamp))
+    [IO.File]::WriteAllBytes($native, $elf)
+    $linuxBuild = @{ LinuxLauncher = $native; LinuxLauncherSha256 = (Get-FileHash -LiteralPath $native).Hash }
     & git.exe init --quiet $fixture
     if ($LASTEXITCODE) { throw 'Fixture git init failed.' }
     # Ignore only the baseline files and outputs. New inputs must remain visible.
@@ -65,11 +78,11 @@ try {
         ForEach-Object { $_.FullName.Substring($fixture.Length).Replace('\', '/') }
     Set-FixtureFile '.git/info/exclude' (($baseline + '/dist/') -join "`n")
     foreach ($i in 1..7) { Set-FixtureFile "launcher/src-tauri/icons/icon-$i.png" 'draft' }
-    Set-FixtureFile 'dist/VODKA-Setup.exe' 'old installer'
-    Set-FixtureFile 'dist/vodka-win64.zip' 'old zip'
-    Set-FixtureFile 'dist/vodka-win64/README.md' 'old folder'
-    $setup = Join-Path $fixture 'dist\VODKA-Setup.exe'
-    $zip = Join-Path $fixture 'dist\vodka-win64.zip'
+    Set-FixtureFile 'dist/Leonida6-Setup.exe' 'old installer'
+    Set-FixtureFile 'dist/leonida6-win64.zip' 'old zip'
+    Set-FixtureFile 'dist/leonida6-win64/README.md' 'old folder'
+    $setup = Join-Path $fixture 'dist\Leonida6-Setup.exe'
+    $zip = Join-Path $fixture 'dist\leonida6-win64.zip'
     # A missing installer tool must be diagnosed before checking an absent
     # binary, even in a checkout whose name contains wildcard characters.
     $oldNsis = $env:MAKENSIS
@@ -87,16 +100,16 @@ try {
     }
 
     $handle = [IO.File]::Open($setup, 'Open', 'Read', 'None')
-    try { Assert-PackageFailure 'VODKA-Setup\.exe' } finally { $handle.Dispose() }
+    try { Assert-PackageFailure 'LEONIDA6-Setup\.exe' } finally { $handle.Dispose() }
     if ([IO.File]::ReadAllText($zip) -ne 'old zip') { throw 'Published zip with locked installer.' }
-    if ([IO.File]::ReadAllText((Join-Path $fixture 'dist\vodka-win64\README.md')) -ne 'old folder') {
+    if ([IO.File]::ReadAllText((Join-Path $fixture 'dist\leonida6-win64\README.md')) -ne 'old folder') {
         throw 'Did not restore the previous folder with locked installer.'
     }
     & {
         # Dot-source only the fixture copy, in an isolated scope, to exercise
         # the real environment helper without invoking cargo, pnpm or NSIS.
         . $packager -TargetDir $target -SkipBuild -SkipInstaller
-        $key = 'VODKA_FIXTURE_' + [guid]::NewGuid().ToString('N')
+        $key = 'LEONIDA6_FIXTURE_' + [guid]::NewGuid().ToString('N')
         try {
             Invoke-Build $fixture @{ $key = '1' } {
                 if ([Environment]::GetEnvironmentVariable($key) -ne '1') { throw 'Variable not set.' }
@@ -120,7 +133,7 @@ try {
     }
     if (Test-Path -LiteralPath $setup) { throw 'Stale installer survived.' }
     $sums = [IO.File]::ReadAllText((Join-Path $fixture 'dist\SHA256SUMS.txt')).Trim()
-    if ($sums -ne "$((Get-FileHash -LiteralPath $zip).Hash)  vodka-win64.zip") { throw 'Incorrect sums.' }
+    if ($sums -ne "$((Get-FileHash -LiteralPath $zip).Hash)  leonida6-win64.zip") { throw 'Incorrect sums.' }
     $archive = [IO.Compression.ZipFile]::OpenRead($zip)
     try {
         $scripts = @($archive.Entries.FullName -like 'linux/*')
@@ -136,6 +149,48 @@ try {
         } finally { $reader.Dispose() }
     } finally { $archive.Dispose() }
 
+    # An old archive on disk must not join a Windows-only mirror upload.
+    $linuxName = 'leonida6-linux-x86_64.tar.gz'
+    $linuxArchive = Join-Path $fixture "dist\$linuxName"
+    Set-FixtureFile "dist/$linuxName" 'old archive'
+    $assets = @(& $mirror @mirrorArgs)
+    if (Compare-Object @('leonida6-win64.zip', 'SHA256SUMS.txt') $assets) { throw "Unexpected Windows assets: $assets" }
+
+    foreach ($bad in @(
+        @{},
+        @{ LinuxLauncher = "$native.missing"; LinuxLauncherSha256 = $linuxBuild.LinuxLauncherSha256 },
+        @{ LinuxLauncher = $native; LinuxLauncherSha256 = '0' * 64 },
+        @{ LinuxLauncher = $native; LinuxLauncherSha256 = $linuxBuild.LinuxLauncherSha256; BuildId = 'aaaaaaaaaaaa-20260101000001' }
+    )) {
+        try {
+            & $packager -TargetDir $target -SkipBuild -SkipInstaller -WithLinux @bad
+            throw 'A broken launcher was packaged'
+        } catch {
+            if ($_.Exception.Message -notmatch 'Pass -LinuxLauncher|Missing Linux Tauri launcher|SHA-256 mismatch|BuildId differs') { throw }
+        }
+        if ([IO.File]::ReadAllText($linuxArchive) -ne 'old archive') { throw 'Failed build replaced the archive' }
+    }
+    & $packager -TargetDir $target -SkipBuild -SkipInstaller -WithLinux @linuxBuild
+    $sums = @(Get-Content -LiteralPath (Join-Path $fixture 'dist\SHA256SUMS.txt'))
+    $expectedSums = @(
+        "$((Get-FileHash -LiteralPath $zip).Hash)  leonida6-win64.zip"
+        "$((Get-FileHash -LiteralPath $linuxArchive).Hash)  $linuxName"
+    )
+    if (Compare-Object $expectedSums $sums) { throw "Incorrect combined sums: $sums" }
+    $assets = @(& $mirror @mirrorArgs)
+    if (Compare-Object @('leonida6-win64.zip', $linuxName, 'SHA256SUMS.txt') $assets) { throw "Unexpected combined assets: $assets" }
+    $entries = @(python -B -c "import sys, tarfile; print(*tarfile.open(sys.argv[1]).getnames(), sep='\n')" $linuxArchive)
+    if ($LASTEXITCODE -or 'leonida6/leonida6-launcher' -notin $entries -or
+        @($entries -like '*launcher*').Count -ne 1 -or @($entries -like '*.py').Count -ne 0 -or
+        (Compare-Object @($expected | ForEach-Object { "leonida6/$_" }) @($entries -like 'leonida6/shader-replace/*.*'))) {
+        throw "Incorrect Linux archive: $entries"
+    }
+    [IO.File]::Delete($linuxArchive)
+    Assert-MirrorFailure 'Missing .*leonida6-linux-x86_64\.tar\.gz'
+    # A valid ZIP digest elsewhere in SHA256SUMS.txt must not validate this archive.
+    Copy-Item -LiteralPath $zip -Destination $linuxArchive
+    Assert-MirrorFailure 'does not match leonida6-linux-x86_64\.tar\.gz'
+
     $odPath = Join-Path $fixture "target/$odName"
     Remove-Item -LiteralPath $odPath
     Assert-PackageFailure 'Missing shader output .*nvidia-od'
@@ -147,7 +202,7 @@ try {
     [IO.File]::SetLastWriteTimeUtc($odPath, [DateTime]::UtcNow.AddDays(-1))
     Assert-PackageFailure 'nvidia-od.*incomplete or stale'
     Set-FixtureFile "target/$odName" ('2' * 32)
-    $extra = 'dist/vodka-win64/shader-replace/nvidia-od/bbbbbbbbbbbbbbbb.compute.dxil'
+    $extra = 'dist/leonida6-win64/shader-replace/nvidia-od/bbbbbbbbbbbbbbbb.compute.dxil'
     Set-FixtureFile $extra 'user file'
     Assert-PackageFailure 'Move .*nvidia-od.*bbbbbbbbbbbbbbbb'
     Remove-Item -LiteralPath (Join-Path $fixture $extra)

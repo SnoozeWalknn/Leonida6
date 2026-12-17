@@ -46,9 +46,71 @@ const ABOUT_ROWS: usize = 2;
 /// Rows of when its change takes effect.
 const EFFECT_ROWS: usize = 2;
 
-const PAGES: [Page; 2] = [Page::Picture, Page::Untested];
-const CONTROLS_PAGE: usize = 2;
-const PAGE_COUNT: usize = 3;
+const PICTURE_PAGE: usize = 0;
+const HDR_FX_PAGE: usize = 1;
+const UNTESTED_PAGE: usize = 2;
+const CONTROLS_PAGE: usize = 3;
+const MODS_PAGE: usize = 4;
+const PAGE_COUNT: usize = 5;
+const PAGE_NAMES: [&str; PAGE_COUNT] = ["Picture", "HDR & FX", "Untested", "Controls", "Mods"];
+
+#[derive(Clone, Copy, Debug)]
+enum ModRow {
+    AddCash(i64),
+    Toggle(crate::money::Toggle),
+    Action(crate::money::Action),
+    RefreshStatus,
+}
+
+const MOD_ROWS: &[ModRow] = &[
+    // Global Revert
+    ModRow::Action(crate::money::Action::ResetAllMods),
+    // Teleport
+    ModRow::Action(crate::money::Action::TeleportWaypoint),
+    ModRow::Action(crate::money::Action::TeleportForward),
+    ModRow::Action(crate::money::Action::SavePosition),
+    ModRow::Action(crate::money::Action::TeleportSaved),
+    ModRow::Action(crate::money::Action::TeleportStripClub),
+    // Unlock All, Weapons, Ammo, Clothes, Missables, Hidden Wearables & Hair
+    ModRow::Toggle(crate::money::Toggle::UnlockAllMode),
+    ModRow::Toggle(crate::money::Toggle::UnlimitedAmmo),
+    ModRow::Toggle(crate::money::Toggle::GiveAllWeapons),
+    ModRow::Action(crate::money::Action::RefillAmmo),
+    ModRow::Toggle(crate::money::Toggle::UnlockAllClothes),
+    ModRow::Toggle(crate::money::Toggle::NudeStrippers),
+    ModRow::Action(crate::money::Action::CycleHairStyle),
+    ModRow::Action(crate::money::Action::CycleBeardStyle),
+    ModRow::Action(crate::money::Action::CycleWearable),
+    // Cash
+    ModRow::AddCash(1_000),
+    ModRow::AddCash(10_000),
+    ModRow::AddCash(100_000),
+    ModRow::AddCash(1_000_000),
+    ModRow::AddCash(10_000_000),
+    // Player, Police & Vehicles
+    ModRow::Toggle(crate::money::Toggle::GodMode),
+    ModRow::Action(crate::money::Action::HealAll),
+    ModRow::Toggle(crate::money::Toggle::NeverWanted),
+    ModRow::Action(crate::money::Action::ClearWanted),
+    ModRow::Action(crate::money::Action::RaiseWanted),
+    ModRow::Toggle(crate::money::Toggle::VehicleGodMode),
+    ModRow::Action(crate::money::Action::RepairVehicle),
+    ModRow::Action(crate::money::Action::SpawnVehicle),
+    // Time, Weather & World
+    ModRow::Action(crate::money::Action::CycleGameSpeed),
+    ModRow::Action(crate::money::Action::CycleTimePreset),
+    ModRow::Action(crate::money::Action::AdvanceTime2h),
+    ModRow::Toggle(crate::money::Toggle::FreezeClock),
+    ModRow::Action(crate::money::Action::CycleClockSpeed),
+    ModRow::Action(crate::money::Action::NextWeather),
+    ModRow::Action(crate::money::Action::CycleSeason),
+    ModRow::Action(crate::money::Action::CycleRainLevel),
+    ModRow::Toggle(crate::money::Toggle::FreezeWeather),
+    ModRow::Action(crate::money::Action::ResetWeather),
+    ModRow::Action(crate::money::Action::CycleCrowdDensity),
+    ModRow::Action(crate::money::Action::CycleTrafficDensity),
+    ModRow::RefreshStatus,
+];
 
 const AIM_SENS_STEPS: &[f32] = &[
     0.0004, 0.0006, 0.0008, 0.0010, 0.0012, 0.0015, 0.0018, 0.0022, 0.0026, 0.0030, 0.0040, 0.0050,
@@ -130,14 +192,37 @@ pub(super) struct Menu {
     swallow: bool,
     /// A line for the next panel (status / feedback note).
     note: Option<String>,
+    /// Last seen generation from `crate::money` for live F10 balance refresh.
+    money_gen: u64,
 }
 
 /// The options of settings page `page`, by index into the state's: not one given
 /// at the launch alone.
 fn on_page(s: &State, page: usize) -> Vec<usize> {
     (0..s.opts.len())
-        .filter(|&i| s.opts[i].def.page == PAGES[page] && !s.opts[i].def.at_launch() && !s.opts[i].def.ini_only())
+        .filter(|&i| {
+            let def = s.opts[i].def;
+            if def.at_launch() || def.ini_only() {
+                return false;
+            }
+            match def.page {
+                Page::Picture => picture_page(def.key) == page,
+                Page::Untested => page == UNTESTED_PAGE,
+            }
+        })
         .collect()
+}
+
+/// Split `[picture]` only in F10 (v0.7.6's Picture / HDR & FX tabs). New
+/// settings stay on Picture unless routed here.
+fn picture_page(key: &str) -> usize {
+    match key {
+        "hdr" | "gamma" | "first_person" | "first_person_fov" | "fov_third_on_foot" | "fov_third_vehicle"
+        | "fov_first_on_foot" | "fov_first_vehicle" | "depth_of_field" | "vignette" | "aim_vignette"
+        | "dark_edges" | "heat_haze" | "motion_blur" | "motion_blur_limit" | "motion_blur_scale"
+        | "scaling_mode" | "taa" | "sync_interval" | "panel_scale" => HDR_FX_PAGE,
+        _ => PICTURE_PAGE,
+    }
 }
 
 fn index(pick: Pick) -> usize {
@@ -296,6 +381,9 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
             show(s);
         }
     } else if fov::mouse(s) {
+        show(s);
+    } else if s.menu.page == MODS_PAGE && crate::money::changed(&mut s.menu.money_gen) {
+        s.menu.note = None;
         show(s);
     }
     true
@@ -490,8 +578,14 @@ fn act_on_controls(s: &mut State, act: u32) {
         s.menu.cursor[CONTROLS_PAGE] = (at + 1) % list.len();
     } else if act & (LEFT | PREV_PAGE) != 0 {
         s.menu.page = (s.menu.page + PAGE_COUNT - 1) % PAGE_COUNT;
+        if s.menu.page == MODS_PAGE {
+            crate::money::request_refresh();
+        }
     } else if act & (RIGHT | NEXT_PAGE) != 0 {
         s.menu.page = (s.menu.page + 1) % PAGE_COUNT;
+        if s.menu.page == MODS_PAGE {
+            crate::money::request_refresh();
+        }
     } else if act & CONFIRM != 0 {
         if !mnk::enabled() {
             s.menu.note = Some("Mouse & Keyboard inactive (check Enabled=1 or bindings.ini syntax).".to_owned());
@@ -528,10 +622,89 @@ fn act_on_controls(s: &mut State, act: u32) {
     }
 }
 
+fn act_on_mods(s: &mut State, act: u32) {
+    let list = MOD_ROWS;
+    let at = s.menu.cursor[MODS_PAGE].min(list.len().saturating_sub(1));
+    let Some(&item) = list.get(at) else { return };
+    s.menu.note = None;
+
+    if act & UP != 0 {
+        s.menu.cursor[MODS_PAGE] = (at + list.len() - 1) % list.len();
+    } else if act & DOWN != 0 {
+        s.menu.cursor[MODS_PAGE] = (at + 1) % list.len();
+    } else if act & (LEFT | PREV_PAGE) != 0 {
+        s.menu.page = (s.menu.page + PAGE_COUNT - 1) % PAGE_COUNT;
+    } else if act & (RIGHT | NEXT_PAGE) != 0 {
+        s.menu.page = (s.menu.page + 1) % PAGE_COUNT;
+    } else if act & CONFIRM != 0 {
+        match item {
+            ModRow::AddCash(amount) => match crate::money::queue_add(amount) {
+                Ok(()) => {
+                    s.menu.note = Some(format!(
+                        "Adding +{} to active character on next frame...",
+                        crate::money::format_dollars(amount)
+                    ));
+                }
+                Err(msg) => {
+                    s.menu.note = Some(msg.to_owned());
+                }
+            },
+            ModRow::Toggle(which) => match crate::money::toggle(which) {
+                Ok(enabled) => {
+                    let label = match which {
+                        crate::money::Toggle::GodMode => "God mode",
+                        crate::money::Toggle::NeverWanted => "Never wanted",
+                        crate::money::Toggle::VehicleGodMode => "Vehicle god mode",
+                        crate::money::Toggle::UnlimitedAmmo => "Unlimited ammo",
+                        crate::money::Toggle::UnlockAllMode => "Unlock all mode",
+                        crate::money::Toggle::GiveAllWeapons => "Unlock & give all guns",
+                        crate::money::Toggle::UnlockAllClothes => "Unlock all clothes/wearables",
+                        crate::money::Toggle::NudeStrippers => "All strippers nude",
+                        crate::money::Toggle::FreezeClock => "Freeze clock",
+                        crate::money::Toggle::FreezeWeather => "Freeze weather",
+                    };
+                    s.menu.note = Some(format!("{label} -> {}.", if enabled { "ON" } else { "OFF" }));
+                }
+                Err(msg) => {
+                    s.menu.note = Some(msg.to_owned());
+                }
+            },
+            ModRow::Action(action) => match crate::money::queue_action(action) {
+                Ok(msg) => {
+                    s.menu.note = Some(msg);
+                }
+                Err(msg) => {
+                    s.menu.note = Some(msg.to_owned());
+                }
+            },
+            ModRow::RefreshStatus => {
+                crate::money::request_refresh();
+                s.menu.note = Some("Refreshing live status...".to_owned());
+            }
+        }
+    } else if act & BACK != 0 {
+        close(s);
+        return;
+    }
+
+    let page = s.menu.page;
+    let at = s.menu.cursor[page];
+    let top = &mut s.menu.top[page];
+    if at < *top {
+        *top = at;
+    } else if at >= *top + VISIBLE {
+        *top = at + 1 - VISIBLE;
+    }
+}
+
 fn act_on(s: &mut State, act: u32) {
     let page = s.menu.page;
     if page == CONTROLS_PAGE {
         act_on_controls(s, act);
+        return;
+    }
+    if page == MODS_PAGE {
+        act_on_mods(s, act);
         return;
     }
     let list = on_page(s, page);
@@ -565,8 +738,14 @@ fn act_on(s: &mut State, act: u32) {
         s.menu.cursor[page] = (at + 1) % list.len();
     } else if act & (LEFT | PREV_PAGE) != 0 {
         s.menu.page = (page + PAGE_COUNT - 1) % PAGE_COUNT;
+        if s.menu.page == MODS_PAGE {
+            crate::money::request_refresh();
+        }
     } else if act & (RIGHT | NEXT_PAGE) != 0 {
         s.menu.page = (page + 1) % PAGE_COUNT;
+        if s.menu.page == MODS_PAGE {
+            crate::money::request_refresh();
+        }
     } else if act & CONFIRM != 0 {
         match s.opts[o].def.env.filter(|_| s.opts[o].env.is_some()) {
             Some(var) => {
@@ -681,8 +860,9 @@ fn when_text(when: When) -> (&'static str, Tone) {
 
 fn title_bar(page: usize) -> Row {
     let mut title = vec![span(1, "Settings", Tone::Heading)];
-    let mut column = 42;
-    for (i, name) in ["Picture", "Untested", "Controls"].iter().enumerate() {
+    // Reserve two bracket columns per tab and one space after each.
+    let mut column = COLUMNS - PAGE_NAMES.iter().map(|name| name.len() as u16 + 3).sum::<u16>();
+    for (i, name) in PAGE_NAMES.iter().enumerate() {
         let tone = if i == page { Tone::Value } else { Tone::Dim };
         let text = if i == page {
             format!("[{name}]")
@@ -867,6 +1047,418 @@ fn show_controls(s: &State) {
     overlay::show(Panel { columns: COLUMNS, rows });
 }
 
+fn mod_row_view(item: ModRow, snap: &crate::money::Snapshot) -> (String, String, &'static str, &'static str) {
+    use crate::money::{
+        Action, CLOCK_SPEEDS, DENSITY_PRESETS, GAME_SPEEDS, RAIN_PRESETS, TIME_PRESETS, Toggle, WEATHER_PRESETS,
+    };
+    match item {
+        ModRow::Action(Action::ResetAllMods) => (
+            "Reset all mods to default".to_owned(),
+            if snap.active_mod_count > 0 {
+                format!("{} active", snap.active_mod_count)
+            } else {
+                "default".to_owned()
+            },
+            "now",
+            "Turns off every mod, restores default speed/weather/season, and removes items & cash added this session.",
+        ),
+        ModRow::Action(Action::TeleportWaypoint) => (
+            "Teleport to waypoint".to_owned(),
+            "press Enter/A".to_owned(),
+            "now",
+            "Warps you (and your current vehicle) to your map waypoint after streaming solid ground.",
+        ),
+        ModRow::Action(Action::TeleportForward) => (
+            "Teleport forward (+15m)".to_owned(),
+            "press Enter/A".to_owned(),
+            "now",
+            "Steps you (or your vehicle) 15 meters forward through walls/obstacles with ground snap.",
+        ),
+        ModRow::Action(Action::SavePosition) => (
+            "Save current position".to_owned(),
+            if let Some([x, y, z]) = snap.saved_pos {
+                format!("{:.0}, {:.0}, {:.0}", x, y, z)
+            } else {
+                "none saved".to_owned()
+            },
+            "now",
+            "Bookmarks your current world coordinates so you can teleport back anytime.",
+        ),
+        ModRow::Action(Action::TeleportSaved) => (
+            "Teleport to saved spot".to_owned(),
+            if snap.saved_pos.is_some() { "press Enter/A" } else { "save first" }.to_owned(),
+            "now",
+            "Warps you (and your current vehicle) back to your bookmarked coordinates.",
+        ),
+        ModRow::Action(Action::TeleportStripClub) => (
+            "Teleport to strip club".to_owned(),
+            crate::money::STRIP_CLUB_DESTS[snap.strip_club_idx % crate::money::STRIP_CLUB_DESTS.len()]
+                .0
+                .to_owned(),
+            "now",
+            "Warps you (and your vehicle) to a strip club (cycles Jack of Hearts, NINE1NINE, Delights Cabaret).",
+        ),
+        ModRow::Toggle(Toggle::UnlockAllMode) => (
+            "Unlock all mode".to_owned(),
+            if snap.unlock_all_mode { "on" } else { "off" }.to_owned(),
+            "toggle",
+            "Unlocks & reveals every locked, missable & hidden gun, outfit, wearable & hairstyle. Off locks them again.",
+        ),
+        ModRow::Toggle(Toggle::UnlimitedAmmo) => (
+            "Unlimited ammo & no reload".to_owned(),
+            if snap.unlimited_ammo { "on" } else { "off" }.to_owned(),
+            "toggle",
+            "Enables infinite reserve ammo and infinite clip (no reload) for all weapons.",
+        ),
+        ModRow::Toggle(Toggle::GiveAllWeapons) => (
+            "Unlock & give all guns".to_owned(),
+            if snap.give_all_weapons { "on" } else { "off" }.to_owned(),
+            "toggle",
+            "On unlocks & adds all guns and ammo; off removes items added this session and relocks the catalog.",
+        ),
+        ModRow::Action(Action::RefillAmmo) => (
+            "Refill all ammo".to_owned(),
+            "press Enter/A".to_owned(),
+            "now",
+            "Refills your current weapon clip and tops up all ammo types in your inventory.",
+        ),
+        ModRow::Toggle(Toggle::UnlockAllClothes) => (
+            "Unlock all clothes/wearables".to_owned(),
+            if snap.unlock_all_clothes { "on" } else { "off" }.to_owned(),
+            "toggle",
+            "On unlocks & adds all clothes, cosmetics & hair (incl. wardrobe mirror); off removes them back to normal.",
+        ),
+        ModRow::Toggle(Toggle::NudeStrippers) => (
+            "All strippers nude".to_owned(),
+            if snap.nude_strippers { "on" } else { "off" }.to_owned(),
+            "toggle",
+            "On strips all female strip-club & bar dancers 100% nude with bare anatomy; off restores their outfits.",
+        ),
+        ModRow::Action(Action::CycleHairStyle) => (
+            "Change hair (live cycle)".to_owned(),
+            if snap.hair_count > 0 {
+                format!("#{}/{}", (snap.hair_idx % snap.hair_count) + 1, snap.hair_count)
+            } else {
+                "press Enter/A".to_owned()
+            },
+            "now",
+            "Unlocks hairstyles and equips the next hair style live on your character.",
+        ),
+        ModRow::Action(Action::CycleBeardStyle) => (
+            "Change beard / facial hair".to_owned(),
+            if snap.beard_count > 0 {
+                format!("#{}/{}", (snap.beard_idx % snap.beard_count) + 1, snap.beard_count)
+            } else {
+                "press Enter/A".to_owned()
+            },
+            "now",
+            "Unlocks facial hair options and equips the next beard style live on your character.",
+        ),
+        ModRow::Action(Action::CycleWearable) => (
+            "Equip next wearable / outfit".to_owned(),
+            if snap.wearable_count > 0 {
+                format!("#{}/{}", (snap.wearable_idx % snap.wearable_count) + 1, snap.wearable_count)
+            } else {
+                "press Enter/A".to_owned()
+            },
+            "now",
+            "Cycles and equips unlocked clothes, outfits, and hidden/missable wearables live.",
+        ),
+        ModRow::AddCash(amount) => (
+            format!("Add cash (+{})", crate::money::format_dollars(amount)),
+            "press Enter/A".to_owned(),
+            "now",
+            "Adds cash directly to the active character's wallet via the game's inventory transaction system.",
+        ),
+        ModRow::Toggle(Toggle::GodMode) => (
+            "God mode (invincible)".to_owned(),
+            if snap.god_mode { "on" } else { "off" }.to_owned(),
+            "toggle",
+            "Sets true engine invincibility and keeps health, armor, stamina, and breath full.",
+        ),
+        ModRow::Action(Action::HealAll) => (
+            "Refill health, armor & stamina".to_owned(),
+            "press Enter/A".to_owned(),
+            "now",
+            "Instantly restores full health, body armor, stamina, and breath without disabling achievements.",
+        ),
+        ModRow::Toggle(Toggle::NeverWanted) => (
+            "Never wanted".to_owned(),
+            if snap.never_wanted { "on" } else { "off" }.to_owned(),
+            "toggle",
+            "Automatically clears any wanted stars and police search state immediately.",
+        ),
+        ModRow::Action(Action::ClearWanted) => (
+            "Clear wanted level".to_owned(),
+            format!("{} stars", snap.wanted_stars),
+            "now",
+            "Immediately clears your wanted level to 0 stars and resets police search.",
+        ),
+        ModRow::Action(Action::RaiseWanted) => (
+            "Add wanted star (+1)".to_owned(),
+            format!("{} stars", snap.wanted_stars),
+            "now",
+            "Increases your wanted level by +1 star (up to 5 stars).",
+        ),
+        ModRow::Toggle(Toggle::VehicleGodMode) => (
+            "Vehicle god mode".to_owned(),
+            if snap.veh_god_mode { "on" } else { "off" }.to_owned(),
+            "toggle",
+            "Continuously repairs your current vehicle and all its body/engine parts while driving.",
+        ),
+        ModRow::Action(Action::RepairVehicle) => (
+            "Repair current vehicle".to_owned(),
+            if snap.in_vehicle { "press Enter/A" } else { "not in vehicle" }.to_owned(),
+            "now",
+            "Instantly fixes engine damage, deformation, and all vehicle parts on your current ride.",
+        ),
+        ModRow::Action(Action::SpawnVehicle) => (
+            "Spawn cheat vehicle".to_owned(),
+            if snap.vehicle_spawn_count > 0 {
+                format!(
+                    "next: #{}/{}",
+                    (snap.vehicle_spawn_idx % snap.vehicle_spawn_count) + 1,
+                    snap.vehicle_spawn_count
+                )
+            } else {
+                "press Enter/A".to_owned()
+            },
+            "now",
+            "Spawns a live-discovered vehicle from the game's model registry nearby and cycles to the next.",
+        ),
+        ModRow::Action(Action::CycleTimePreset) => {
+            let cur = if snap.clock_valid {
+                TIME_PRESETS
+                    .iter()
+                    .find(|&&(_, h, m)| h == snap.clock_hour && m == snap.clock_minute)
+                    .map(|&(name, _, _)| name.to_owned())
+                    .unwrap_or_else(|| format!("{:02}:{:02}", snap.clock_hour, snap.clock_minute))
+            } else {
+                TIME_PRESETS[snap.time_preset_idx % TIME_PRESETS.len()].0.to_owned()
+            };
+            (
+                "Set time of day".to_owned(),
+                cur,
+                "now",
+                "Cycles time of day through Dawn (06:00), Noon (12:00), Sunset (18:30), and Midnight (00:00).",
+            )
+        }
+        ModRow::Action(Action::AdvanceTime2h) => (
+            "Advance time (+2 hours)".to_owned(),
+            if snap.clock_valid {
+                format!("{:02}:{:02}", snap.clock_hour, snap.clock_minute)
+            } else {
+                "press Enter/A".to_owned()
+            },
+            "now",
+            "Steps the in-game world clock forward by +2 hours safely under the engine's clock lock.",
+        ),
+        ModRow::Toggle(Toggle::FreezeClock) => (
+            "Freeze clock".to_owned(),
+            if snap.freeze_clock { "on" } else { "off" }.to_owned(),
+            "toggle",
+            "Pauses or resumes the in-game time-of-day clock.",
+        ),
+        ModRow::Action(Action::CycleClockSpeed) => {
+            let cur = CLOCK_SPEEDS[snap.clock_speed_idx % CLOCK_SPEEDS.len()];
+            (
+                "Clock speed".to_owned(),
+                crate::money::format_speed(cur),
+                "now",
+                "Cycles in-game clock speed through 1x (normal), 0.25x (slow), 5x (fast), and 20x (timelapse).",
+            )
+        }
+        ModRow::Action(Action::CycleGameSpeed) => {
+            let cur = GAME_SPEEDS[snap.game_speed_idx % GAME_SPEEDS.len()].0;
+            (
+                "Game speed (slow-mo)".to_owned(),
+                cur.to_owned(),
+                "now",
+                "Bullet-time simulation speed via SET_TIME_SCALE: 1x, 0.5x, 0.25x, or 0.1x Matrix slow-mo.",
+            )
+        }
+        ModRow::Action(Action::NextWeather) => {
+            let cur = if snap.weather_preset_active {
+                WEATHER_PRESETS[snap.weather_preset_idx % WEATHER_PRESETS.len()].to_owned()
+            } else {
+                "Dynamic".to_owned()
+            };
+            (
+                "Weather preset".to_owned(),
+                cur,
+                "now",
+                "Cycles real weather presets: Sunny, Partly Cloudy, Overcast, Foggy, Light/Heavy Rain, Thunderstorm, Hurricane.",
+            )
+        }
+        ModRow::Action(Action::CycleSeason) => {
+            let val = if snap.season_count > 0 {
+                crate::money::season_label(snap.active_cycle_idx, snap.active_season_idx).to_owned()
+            } else {
+                "press Enter/A".to_owned()
+            };
+            (
+                "Cycle season".to_owned(),
+                val,
+                "now",
+                "Switches the world's seasonal weather cycle & day-of-year (Early Winter 1a through Late Fall 4b).",
+            )
+        }
+        ModRow::Action(Action::CycleRainLevel) => {
+            let cur = RAIN_PRESETS[snap.rain_preset_idx % RAIN_PRESETS.len()].0;
+            (
+                "Road wetness & puddles".to_owned(),
+                cur.to_owned(),
+                "now",
+                "Overrides road wetness and puddle depth directly: Auto, Dry (0%), Damp (50%), or Soaked (100%).",
+            )
+        }
+        ModRow::Toggle(Toggle::FreezeWeather) => (
+            "Freeze weather".to_owned(),
+            if snap.freeze_weather { "on" } else { "off" }.to_owned(),
+            "toggle",
+            "Locks the current weather state in place or lets dynamic weather progress naturally.",
+        ),
+        ModRow::Action(Action::ResetWeather) => (
+            "Reset dynamic weather".to_owned(),
+            "press Enter/A".to_owned(),
+            "now",
+            "Unfreezes weather, restores Auto rain, and clears any forced weather override.",
+        ),
+        ModRow::Action(Action::CycleCrowdDensity) => {
+            let cur = DENSITY_PRESETS[snap.crowd_preset_idx % DENSITY_PRESETS.len()].0;
+            (
+                "Crowd density".to_owned(),
+                cur.to_owned(),
+                "now",
+                "Scales ambient street pedestrian crowds live: 100%, 0% (Ghost Town), 25%, or 150%.",
+            )
+        }
+        ModRow::Action(Action::CycleTrafficDensity) => {
+            let cur = DENSITY_PRESETS[snap.traffic_preset_idx % DENSITY_PRESETS.len()].0;
+            (
+                "Traffic density".to_owned(),
+                cur.to_owned(),
+                "now",
+                "Scales live road and parked traffic vehicles: 100%, 0% (Empty Roads), 25%, or 150%.",
+            )
+        }
+        ModRow::RefreshStatus => (
+            "Refresh live status".to_owned(),
+            "press Enter/A".to_owned(),
+            "now",
+            "Re-reads live wallet, bank, wanted stars, vehicle state, and world clock from memory.",
+        ),
+    }
+}
+
+fn show_mods(s: &mut State) {
+    let list = MOD_ROWS;
+    let at = s.menu.cursor[MODS_PAGE].min(list.len().saturating_sub(1));
+    let top = s.menu.top[MODS_PAGE];
+    let snap = crate::money::snapshot();
+    s.menu.money_gen = snap.generation;
+
+    let mut rows = Vec::new();
+    rows.push(title_bar(MODS_PAGE));
+    let header_line = if !snap.available && !snap.trainer_available {
+        "Mods unavailable for this build.".to_owned()
+    } else if snap.in_world {
+        let time_str = if snap.clock_valid {
+            format!("{:02}:{:02}", snap.clock_hour, snap.clock_minute)
+        } else {
+            "--:--".to_owned()
+        };
+        format!(
+            "Cash: {}  Bank: {}  Stars: {}  {}",
+            crate::money::format_dollars(snap.wallet),
+            crate::money::format_dollars(snap.bank),
+            snap.wanted_stars,
+            time_str,
+        )
+    } else {
+        "Load into the game world to use live Mods.".to_owned()
+    };
+    rows.push(row(
+        Band::Plain,
+        vec![
+            span(1, header_line, if snap.in_world { Tone::Value } else { Tone::Dim }),
+            span(WHEN_AT + 6, format!("{}/{}", at + 1, list.len()), Tone::Dim),
+        ],
+    ));
+    rows.push(rule());
+
+    for slot in 0..VISIBLE {
+        let Some(&item) = list.get(top + slot) else {
+            rows.push(row(Band::Plain, Vec::new()));
+            continue;
+        };
+        let selected = top + slot == at;
+        let (label, value, when, _) = mod_row_view(item, &snap);
+        let label_tone = if selected { Tone::Heading } else { Tone::Text };
+        let value_tone = if value == "on" {
+            Tone::Now
+        } else if value == "off"
+            || value == "default"
+            || value == "not in vehicle"
+            || value == "none saved"
+            || value == "save first"
+        {
+            Tone::Dim
+        } else {
+            Tone::Value
+        };
+        let when_tone = if when == "toggle" { Tone::Later } else { Tone::Now };
+        let spans = vec![
+            span(LABEL_AT, label, label_tone),
+            span(VALUE_AT, value, value_tone),
+            span(WHEN_AT, when, when_tone),
+        ];
+        rows.push(row(if selected { Band::Selected } else { Band::Plain }, spans));
+    }
+
+    rows.push(rule());
+    let about_text = list.get(at).map_or("", |&item| mod_row_view(item, &snap).3);
+    let mut about = wrap(about_text, (COLUMNS - 2) as usize);
+    about.resize(ABOUT_ROWS, String::new());
+    for line in about.into_iter().take(ABOUT_ROWS) {
+        rows.push(row(Band::Plain, vec![span(1, line, Tone::Text)]));
+    }
+
+    let effect_text = "Runs safely on the game's main thread. Toggle mods stay active until turned off or game restart.";
+    let mut effect = wrap(effect_text, (COLUMNS - 2) as usize);
+    effect.resize(EFFECT_ROWS, String::new());
+    for line in effect.into_iter().take(EFFECT_ROWS) {
+        rows.push(row(Band::Plain, vec![span(1, line, Tone::Now)]));
+    }
+
+    let status = s.menu.note.clone().unwrap_or_else(|| {
+        if !snap.status.is_empty() {
+            snap.status
+        } else {
+            "Press Enter/A to toggle or activate the selected mod.".to_owned()
+        }
+    });
+    let max_status = (COLUMNS - 2) as usize;
+    let status = if status.chars().count() > max_status {
+        let mut s: String = status.chars().take(max_status.saturating_sub(3)).collect();
+        s.push_str("...");
+        s
+    } else {
+        status
+    };
+    rows.push(row(Band::Plain, vec![span(1, status, Tone::Later)]));
+    rows.push(rule());
+    rows.push(row(
+        Band::Plain,
+        vec![span(
+            1,
+            "Up/Down move  Left/Right tab  A/Enter activate  B/Esc close  F10 hide",
+            Tone::Dim,
+        )],
+    ));
+    overlay::show(Panel { columns: COLUMNS, rows });
+}
+
 /// The panel for the menu as it stands, shown from the next present.
 fn show(s: &mut State) {
     let page = s.menu.page;
@@ -875,14 +1467,20 @@ fn show(s: &mut State) {
         show_controls(s);
         return;
     }
+    if page == MODS_PAGE {
+        show_mods(s);
+        return;
+    }
     let list = on_page(s, page);
     let at = s.menu.cursor[page].min(list.len().saturating_sub(1));
     let top = s.menu.top[page];
     let mut rows = Vec::new();
     rows.push(title_bar(page));
-    let about_page = match PAGES[page] {
-        Page::Picture => "Read in the title's code.",
-        Page::Untested => "Read by the title; their effect on this host is not known.",
+    let about_page = match page {
+        PICTURE_PAGE => "Display, performance, upscaling, and world density.",
+        HDR_FX_PAGE => "HDR, camera, screen effects, and overlay options.",
+        UNTESTED_PAGE => "Read by the title; their effect on this host is not known.",
+        _ => unreachable!("Controls and Mods have their own panels"),
     };
     rows.push(row(
         Band::Plain,
@@ -1010,6 +1608,404 @@ fn show(s: &mut State) {
 mod tests {
     use super::*;
 
+    fn menu_with_options() -> State {
+        let mut s = open_menu();
+        s.opts = crate::settings::options(&s.path, &s.file);
+        s
+    }
+
+    #[test]
+    fn picture_and_hdr_fx_partition_the_visible_picture_settings() {
+        let s = menu_with_options();
+        let keys = |page| on_page(&s, page).into_iter().map(|i| s.opts[i].def.key).collect::<Vec<_>>();
+        let visible = |page| {
+            larp_game::settings::SETTINGS.iter()
+                .filter(|def| def.page == page && !def.at_launch() && !def.ini_only())
+                .map(|def| def.key)
+                .collect::<Vec<_>>()
+        };
+        let picture = keys(PICTURE_PAGE);
+        let fx = keys(HDR_FX_PAGE);
+        let mut actual = [picture.as_slice(), fx.as_slice()].concat();
+        let mut expected = visible(Page::Picture);
+        actual.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(actual, expected);
+        assert_eq!(keys(UNTESTED_PAGE), visible(Page::Untested));
+        assert!(keys(CONTROLS_PAGE).is_empty() && keys(MODS_PAGE).is_empty());
+        for key in ["upscaler", "frame_generation", "reflex", "antilag2", "texture_detail"] {
+            assert!(picture.contains(&key), "{key}");
+        }
+        for key in ["hdr", "gamma", "first_person_fov", "fov_third_on_foot", "fov_first_vehicle", "motion_blur", "panel_scale"] {
+            assert!(fx.contains(&key), "{key}");
+        }
+        assert_eq!(picture_page("future_picture_option"), PICTURE_PAGE);
+    }
+
+    #[test]
+    fn title_tabs_fit_with_room_between_spans_on_every_page() {
+        for page in 0..PAGE_COUNT {
+            let title = title_bar(page);
+            assert_eq!(title.spans.len(), PAGE_COUNT + 1);
+            assert_eq!(title.spans[0].text, "Settings");
+            let mut end = 0;
+            for span in &title.spans {
+                assert!(span.column > end, "{span:?}");
+                end = span.column + span.text.chars().count() as u16;
+                assert!(end < COLUMNS, "{span:?}");
+            }
+            for (i, name) in PAGE_NAMES.iter().enumerate() {
+                let tab = &title.spans[i + 1];
+                if i == page {
+                    assert_eq!(tab.text, format!("[{name}]"));
+                    assert_eq!(tab.tone, Tone::Value);
+                } else {
+                    assert_eq!(tab.text.trim(), *name);
+                    assert_eq!(tab.tone, Tone::Dim);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn page_keys_and_arrows_wrap_and_preserve_scroll_positions() {
+        let mut s = menu_with_options();
+        assert_eq!(s.menu.page, 0);
+        for page in 0..PAGE_COUNT {
+            assert_eq!(s.menu.page, page);
+            assert_eq!((s.menu.cursor[page], s.menu.top[page]), (0, 0));
+            act_on(&mut s, UP);
+            assert!(s.menu.top[page] > 0, "page {page}");
+            act_on(&mut s, NEXT_PAGE);
+        }
+        assert_eq!(s.menu.page, 0);
+        let positions = (s.menu.cursor, s.menu.top);
+        for (action, order) in [
+            (PREV_PAGE, [4, 3, 2, 1, 0]),
+            (RIGHT, [1, 2, 3, 4, 0]),
+            (LEFT, [4, 3, 2, 1, 0]),
+        ] {
+            for page in order {
+                act_on(&mut s, action);
+                assert_eq!(s.menu.page, page);
+                assert_eq!((s.menu.cursor, s.menu.top), positions);
+            }
+        }
+    }
+
+    fn open_menu() -> State {
+        State {
+            path: Default::default(),
+            file: file::File::parse(""),
+            opts: Vec::new(),
+            menu: Menu { open: true, ..Menu::default() },
+            manager: None,
+            live: false,
+            applied: false,
+        }
+    }
+
+    #[test]
+    fn automatic_pad_layout_is_one_switch_outside_the_action_list() {
+        let rows = control_rows();
+        assert_eq!(rows.iter().filter(|r| matches!(r, ControlRow::AutoPadLayout)).count(), 1);
+        assert_eq!(control_choice_count(ControlRow::AutoPadLayout), 2);
+        assert_eq!(control_choice_text(ControlRow::AutoPadLayout, 0), "off");
+        assert_eq!(control_choice_text(ControlRow::AutoPadLayout, 1), "on");
+        assert!(!mnk::CONTROLS.iter().any(|m| m.key == "AutoPadLayout"));
+    }
+
+    #[test]
+    fn close_returns_gameplay_at_the_deadline_and_tracks_only_the_original_press() {
+        for (action, keys) in [(TOGGLE, &[0x79][..]), (BACK, &[0x1b][..]), (PAD_BACK, &[][..])] {
+            let mut s = open_menu();
+            // Controls accepts Back without a settings file or picture rows.
+            s.menu.page = CONTROLS_PAGE;
+            assert!(poll(&mut s, action, true, keys));
+            assert!(!s.menu.open);
+            assert!(poll(&mut s, action, true, keys));
+            s.menu.swallow.as_mut().unwrap().deadline = Instant::now();
+            let mut moving = keys.to_vec();
+            moving.push(b'W');
+            assert!(!poll(&mut s, action | UP, true, &moving));
+            assert_eq!(s.menu.swallow.as_ref().unwrap().sources, action);
+            assert!(!poll(&mut s, UP, true, b"W"));
+            assert!(s.menu.swallow.is_none());
+            assert!(!poll(&mut s, 0, false, &[]));
+            assert!(!poll(&mut s, BACK, true, &[0x1b]));
+        }
+    }
+
+    #[test]
+    fn closing_back_follows_only_continuous_visible_connections() {
+        use crate::modules::gameinput::back_sample;
+        let sample = |reports: &[(u64, bool)]| back_sample(true, Some((1, true)), true, reports);
+        let hid = sample(&[(8, true)]);
+        let replaced = sample(&[(7, true), (8, false)]);
+        let disconnected = sample(&[(7, true)]);
+        let overlap = back_sample(false, Some((1, true)), false, &[(8, true)]);
+        let host = back_sample(false, Some((1, true)), false, &[]);
+        let script = back_sample(false, None, true, &[]);
+        let script_on_idle_pad = back_sample(false, Some((1, false)), true, &[]);
+        assert_eq!(script_on_idle_pad.held, SCRIPT_BACK);
+        let both = back_sample(false, Some((1, true)), true, &[]);
+        assert_eq!(hid.held, PAD_BACK << 4);
+        assert_eq!(sample(&[(7, false), (8, true)]).held, 0);
+        assert_eq!(both.held, PAD_BACK | SCRIPT_BACK);
+        assert_eq!(overlap.held, PAD_BACK | (PAD_BACK << 4));
+        let read = |s: &mut State, b: BackPads| poll_with_pad_ids(s, b.held, b.held != 0, &[], b.ids);
+        for (first, next, last, taken) in [
+            (hid, hid, hid, true),
+            (hid, replaced, replaced, false),
+            (hid, replaced, hid, false),
+            (hid, disconnected, disconnected, false),
+            (overlap, host, host, true),
+            (overlap, hid, hid, true),
+            (host, both, script, false),
+            (script, both, host, false),
+            (script_on_idle_pad, both, host, false),
+            (both, script, script, true),
+            (host, host, back_sample(false, Some((2, true)), false, &[]), false),
+            (both, hid, hid, false),
+        ] {
+            let mut s = open_menu();
+            s.menu.page = CONTROLS_PAGE;
+            assert!(read(&mut s, first));
+            assert!(!s.menu.open);
+            s.menu.swallow.as_mut().unwrap().deadline = Instant::now() + Duration::from_secs(3600);
+            assert!(read(&mut s, next));
+            s.menu.swallow.as_mut().unwrap().deadline = Instant::now();
+            assert!(!read(&mut s, last));
+            assert_eq!(s.menu.swallow.is_some(), taken, "{first:?} -> {next:?} -> {last:?}");
+        }
+    }
+
+    fn poll_back(s: &mut State, sources: u32) -> bool {
+        let keys: &[u8] = if sources & BACK != 0 { &[0x1b] } else { &[] };
+        poll(s, sources, sources != 0, keys)
+    }
+
+    #[test]
+    fn back_handoff_without_a_neutral_poll_keeps_only_the_grace_period() {
+        for (first, second) in [(BACK, PAD_BACK), (PAD_BACK, BACK), (PAD_BACK, PAD_BACK << 1)] {
+            let mut s = open_menu();
+            s.menu.page = CONTROLS_PAGE;
+            assert!(poll_back(&mut s, first));
+            assert!(!s.menu.open);
+            assert!(poll_back(&mut s, second));
+            s.menu.swallow.as_mut().unwrap().deadline = Instant::now();
+            assert!(!poll_back(&mut s, second));
+            assert!(s.menu.swallow.is_none());
+        }
+    }
+
+    #[test]
+    fn back_handoff_during_overlap_waits_only_for_continuous_closing_presses() {
+        for (first, second) in [(BACK, PAD_BACK), (PAD_BACK, BACK), (PAD_BACK << 4, PAD_BACK << 1)] {
+            let mut s = open_menu();
+            s.menu.page = CONTROLS_PAGE;
+            assert!(poll_back(&mut s, first));
+            s.menu.swallow.as_mut().unwrap().deadline = Instant::now();
+            assert!(!poll_back(&mut s, first | second));
+            assert_eq!(s.menu.swallow.as_ref().unwrap().sources, first);
+            assert!(!poll_back(&mut s, second));
+            assert!(s.menu.swallow.is_none());
+
+            // Both closed together. Once released, the first button cannot
+            // take over again when the second is finally released.
+            let mut s = open_menu();
+            s.menu.page = CONTROLS_PAGE;
+            assert!(poll_back(&mut s, first | second));
+            s.menu.swallow.as_mut().unwrap().deadline = Instant::now();
+            assert!(!poll_back(&mut s, second));
+            assert!(!poll_back(&mut s, first | second));
+            assert_eq!(s.menu.swallow.as_ref().unwrap().sources, second);
+            assert!(!poll_back(&mut s, first));
+            assert!(s.menu.swallow.is_none());
+        }
+    }
+
+    #[test]
+    fn back_handoff_does_not_turn_edit_cancel_into_a_second_navigation_press() {
+        let mut s = open_menu();
+        // Redraw an in-memory settings row without loading live bindings.
+        s.opts = crate::settings::options(&s.path, &s.file);
+        s.opts.retain(|o| o.def.key == "reflection_quality");
+        s.menu.page = UNTESTED_PAGE;
+        s.menu.edit = Some(0);
+        assert!(poll_back(&mut s, PAD_BACK));
+        assert!(s.menu.open && s.menu.edit.is_none());
+        let mut ids = [0; BACK_PADS];
+        ids[0] = 7;
+        assert!(poll_with_pad_ids(&mut s, PAD_BACK, true, &[], ids));
+        assert!(s.menu.open);
+        assert!(poll_back(&mut s, PAD_BACK | BACK));
+        assert!(poll_back(&mut s, BACK));
+        assert!(s.menu.open);
+        assert!(poll_back(&mut s, 0));
+        assert!(poll_back(&mut s, BACK));
+        assert!(!s.menu.open);
+    }
+
+    #[test]
+    fn a_neutral_poll_releases_immediately_but_drift_and_unrelated_holds_are_bounded() {
+        let mut s = open_menu();
+        assert!(poll(&mut s, TOGGLE, true, &[0x79]));
+        assert!(!poll(&mut s, 0, false, &[]));
+        assert!(!poll(&mut s, 0, true, b"W"));
+
+        // A trigger or mild drift contributes only to "anything". Larger
+        // left-stick drift also contributes a menu direction.
+        for (held, keys) in [(0, &[][..]), (UP, &[][..]), (0, &b"W"[..]), (BACK, &[0x1b][..])] {
+            let mut s = open_menu();
+            assert!(poll(&mut s, TOGGLE | held, true, &[0x79]));
+            assert!(poll(&mut s, held, true, keys));
+            s.menu.swallow.as_mut().unwrap().deadline = Instant::now();
+            assert!(!poll(&mut s, held, true, keys));
+            assert!(s.menu.swallow.is_none());
+            assert!(!poll(&mut s, held, true, keys));
+        }
+    }
+
+    #[test]
+    fn reopening_cancels_the_previous_hold_and_a_new_back_press_is_not_the_old_one() {
+        let mut s = open_menu();
+        assert!(poll(&mut s, TOGGLE, true, &[0x79]));
+        assert!(poll(&mut s, 0, true, &[]));
+        assert!(poll(&mut s, TOGGLE, true, &[0x79]));
+        assert!(s.menu.open && s.menu.swallow.is_none());
+        assert!(poll(&mut s, 0, false, &[]));
+        s.menu.page = CONTROLS_PAGE;
+        assert!(poll(&mut s, PAD_BACK, true, &[]));
+        assert!(poll(&mut s, 0, true, &[]));
+        s.menu.swallow.as_mut().unwrap().deadline = Instant::now();
+        assert!(!poll(&mut s, PAD_BACK, true, &[]));
+    }
+
+    #[test]
+    fn escape_cancels_even_when_confirm_releases_in_the_same_poll() {
+        for confirm in [0, CONFIRM] {
+            let mut s = open_menu();
+            s.menu.rebind = Some(Rebind { control_idx: 0, wait_release: true, ignored: Vec::new() });
+            assert!(poll(&mut s, CONFIRM, true, &[0x0d]));
+            assert!(poll(&mut s, confirm | BACK, true, &[0x1b]));
+            assert!(s.menu.open && s.menu.rebind.is_none());
+            assert_eq!(s.menu.note.as_deref(), Some("Rebind cancelled."));
+            assert!(poll(&mut s, BACK, true, &[0x1b, b'K']));
+            assert!(s.menu.open && s.menu.rebind.is_none());
+        }
+    }
+
+    #[test]
+    fn escape_beats_a_fresh_key_and_click_on_release_or_during_rebind() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::WM_LBUTTONDOWN;
+
+        // The bindings store and mouse queue are process-wide. An empty file
+        // loads built-in defaults. Block the atomic writer even on regression.
+        const CHILD: &str = "LARP_TEST_REBIND_ESCAPE";
+        let Some(root) = std::env::var_os(CHILD) else {
+            let root = std::env::temp_dir().join(format!("larp-rebind-{}", std::process::id()));
+            std::fs::create_dir(&root).unwrap();
+            let path = root.join("bindings.ini");
+            std::fs::File::create_new(&path).unwrap();
+            let blocker = path.with_extension("ini.new");
+            std::fs::create_dir(&blocker).unwrap();
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", std::thread::current().name().unwrap(), "--nocapture"])
+                .env(CHILD, &root)
+                .env("LARP_MNK", "1")
+                .env("LARP_MNK_BINDINGS", &path)
+                .env("LARP_DATA_DIR", &path)
+                .output();
+            std::fs::remove_dir(blocker).unwrap();
+            std::fs::remove_file(path).unwrap();
+            std::fs::remove_dir(root).unwrap();
+            let output = output.unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && stdout.contains("1 passed;"),
+                "{stdout}{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        };
+        let root = std::path::PathBuf::from(root);
+        let path = root.join("bindings.ini");
+        assert_eq!(root.parent(), Some(std::env::temp_dir().as_path()));
+        assert_eq!(std::env::var_os("LARP_MNK_BINDINGS").as_deref(), Some(path.as_os_str()));
+        assert!(path.is_file() && path.with_extension("ini.new").is_dir());
+        assert_eq!(mnk::bindings_path(), Some(path));
+
+        for (capturing, click) in [(false, false), (true, false), (true, true)] {
+            let mut s = open_menu();
+            s.menu.page = CONTROLS_PAGE;
+            s.menu.cursor[CONTROLS_PAGE] = control_rows()
+                .iter()
+                .position(|r| matches!(r, ControlRow::Bind(0)))
+                .unwrap();
+            assert!(poll(&mut s, CONFIRM, true, &[0x0d, b'W']));
+            assert!(s.menu.rebind.as_ref().unwrap().wait_release);
+            if capturing {
+                assert!(poll(&mut s, 0, true, b"W"));
+                assert!(!s.menu.rebind.as_ref().unwrap().wait_release);
+            }
+            if click {
+                assert_eq!(mnk::window_message(std::ptr::null_mut(), WM_LBUTTONDOWN, 0, 0), Some(0));
+            }
+            // K precedes Escape so ordinary first-key selection would try to save.
+            assert!(poll(&mut s, BACK, true, &[b'W', b'K', 0x1b]));
+            assert!(s.menu.open && s.menu.rebind.is_none());
+            // A save attempt, including a failed one, reports a different note.
+            assert_eq!(s.menu.note.as_deref(), Some("Rebind cancelled."));
+            assert_eq!(mnk::take_rebind_mouse_vk(), None);
+            assert!(poll(&mut s, BACK, true, &[b'W', b'K', 0x1b]));
+            assert!(s.menu.open);
+
+            // Start another edit without releasing W or K. Neither key nor
+            // the cancelled click may complete it, even after both keys lift.
+            assert!(poll(&mut s, CONFIRM, true, &[0x0d, b'W', b'K']));
+            assert!(poll(&mut s, 0, true, b"WK"));
+            assert!(poll(&mut s, 0, true, b"WK"));
+            assert!(poll(&mut s, 0, false, &[]));
+            let rb = s.menu.rebind.as_mut().unwrap();
+            assert!(!rb.wait_release);
+            assert_eq!(rb.next_key(b"K"), Some(b'K'));
+            assert!(poll(&mut s, BACK, true, &[0x1b]));
+            assert_eq!(s.menu.note.as_deref(), Some("Rebind cancelled."));
+        }
+    }
+
+    #[test]
+    fn rebind_ignores_preexisting_keys_and_f10_can_always_close() {
+        let mut s = open_menu();
+        s.menu.rebind = Some(Rebind { control_idx: 0, wait_release: true, ignored: Vec::new() });
+        assert!(poll(&mut s, CONFIRM, true, &[0x0d, b'W']));
+        assert!(poll(&mut s, 0, true, b"W"));
+        let rb = s.menu.rebind.as_mut().unwrap();
+        assert!(!rb.wait_release);
+        assert_eq!(rb.next_key(b"W"), None);
+        assert_eq!(rb.next_key(&[b'W', 0x10, b'K']), Some(b'K'));
+        assert_eq!(rb.next_key(&[]), None);
+        assert_eq!(rb.next_key(b"W"), Some(b'W'));
+        // Escape cancels the rebind. A held Escape must not close the menu too.
+        assert!(poll(&mut s, BACK, true, &[0x1b]));
+        assert!(s.menu.open && s.menu.rebind.is_none());
+        assert!(poll(&mut s, BACK, true, &[0x1b]));
+        assert!(s.menu.open);
+        assert!(poll(&mut s, BACK | TOGGLE, true, &[0x1b, 0x79]));
+        assert!(!s.menu.open);
+        for wait_release in [false, true] {
+            let mut s = open_menu();
+            s.menu.rebind = Some(Rebind { control_idx: 0, wait_release, ignored: Vec::new() });
+            assert!(poll(&mut s, CONFIRM | TOGGLE, true, &[0x0d, 0x79]));
+            assert!(!s.menu.open && s.menu.rebind.is_none());
+            s.menu.swallow.as_mut().unwrap().deadline = Instant::now();
+            assert!(!poll(&mut s, TOGGLE, true, &[0x79]));
+            assert_eq!(s.menu.swallow.as_ref().unwrap().sources, TOGGLE);
+            assert!(!poll(&mut s, CONFIRM, true, &[0x0d]));
+        }
+    }
+
     #[test]
     fn reflection_quality_waits_for_restart_in_both_directions() {
         use crate::settings::{BLOCK_SIZE, applying, load};
@@ -1054,12 +2050,12 @@ mod tests {
                 let mut guard = state();
                 let s = guard.as_mut().unwrap();
                 s.live = true;
-                s.menu.page = 1;
-                let rows = on_page(s, 1);
+                s.menu.page = UNTESTED_PAGE;
+                let rows = on_page(s, UNTESTED_PAGE);
                 let row = rows.iter()
                     .position(|&i| s.opts[i].def.key == "reflection_quality")
                     .unwrap();
-                s.menu.cursor[1] = row;
+                s.menu.cursor[UNTESTED_PAGE] = row;
                 act_on(s, CONFIRM);
                 for &action in actions {
                     act_on(s, action);
@@ -1104,6 +2100,41 @@ mod tests {
             assert!(about.len() <= ABOUT_ROWS, "{key}: {about:?}");
             assert!(def.about.starts_with("Experimental"), "{key}");
             assert!(def.label.chars().count() < usize::from(VALUE_AT - LABEL_AT), "{key}");
+        }
+    }
+
+    #[test]
+    fn mods_rows_fit_panel_columns_and_about_rows() {
+        let snap = crate::money::Snapshot {
+            available: true,
+            trainer_available: true,
+            in_world: true,
+            wallet: 9_999_999,
+            bank: 500_000,
+            total: 10_499_999,
+            wanted_stars: 5,
+            in_vehicle: true,
+            clock_hour: 18,
+            clock_minute: 30,
+            clock_valid: true,
+            ..crate::money::Snapshot::default()
+        };
+        for &row in MOD_ROWS {
+            let (label, value, when, about) = mod_row_view(row, &snap);
+            assert!(
+                label.chars().count() < usize::from(VALUE_AT - LABEL_AT),
+                "label too wide: {label}"
+            );
+            assert!(
+                value.chars().count() < usize::from(WHEN_AT - VALUE_AT),
+                "value too wide: {value}"
+            );
+            assert!(
+                when.chars().count() <= usize::from(COLUMNS - WHEN_AT),
+                "when too wide: {when}"
+            );
+            let wrapped = wrap(about, (COLUMNS - 2) as usize);
+            assert!(wrapped.len() <= ABOUT_ROWS, "about too tall for {label}: {wrapped:?}");
         }
     }
 }

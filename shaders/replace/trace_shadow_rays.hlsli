@@ -594,6 +594,17 @@ ShadowRaysHit shadow_rays_miss(float tmax)
     return h;
 }
 
+// The host's stop: candidates a ray tests before it leaves as capped. Every candidate runs the whole alpha-test
+// body (a texture read and some 640 instructions), and the console's cap of 0xFFFF counts node visits, not
+// candidates, so a ray through dense alpha-tested geometry (foliage, fences) near a light can run tens of
+// thousands of bodies, and a wave waits for its slowest lane. At the Quarter, Half and Full rates that is a
+// suspect for dispatches past Windows' 2-second GPU timeout: every LarpCity device removal (0x887A0006) on an
+// RX 9060 XT ran with rt_local_shadows above low, and the one run at low did not remove it. A capped ray leaves
+// as the console's capped walk does: nothing committed, `count` 0xFFFF and `cap` all ones, which every caller's
+// code after X takes as a hit (shadowed). A ray still unoccluded after this many failed alpha tests is deep in a
+// canopy, where shadow is the right answer.
+#define SHADOW_RAYS_CANDIDATE_CAP 512u
+
 // One copy's walk (07c9 heap copy: E 0x1E08, W [0x1E00, 0x4398), X 0x4398; the fixed copy the same at
 // +0x2A00) as a host ray query on `scene`.
 // - Flags 0x14: ACCEPT_FIRST_HIT_AND_END_SEARCH (a commit, opaque or from the body, takes the lane out of
@@ -619,11 +630,11 @@ ShadowRaysHit shadow_rays_miss(float tmax)
 //   the committed pointers as 0: the console's hit path then reads the structure's header through them, which
 //   the host has not; the host gives what the query holds, the miss's values (t max; I, J, contribution,
 //   geometry, primitive and kind 0). Here the candidate loop counts its passes from 0, one per candidate,
-//   and before a candidate's body ends the query at count > 0xFFFE (the same test as 0xFFFF > count failing),
-//   with `count` and `cap` (all ones) in the result. A pass of the console's walk is a node visit and a pass
-//   of the candidate loop is a candidate, and a ray has at most as many candidates as node visits (07c9: as
-//   the wave has passes): so the host's stop never ends a ray the console would not have ended, and it may
-//   let one go on that the console would have ended.
+//   and before a candidate's body ends the query at SHADOW_RAYS_CANDIDATE_CAP (above), with `count` 0xFFFF
+//   (so X's count > 0xFFFE holds) and `cap` all ones in the result. A pass of the console's walk is a node
+//   visit and a pass of the candidate loop is a candidate, and a ray has at most as many candidates as node
+//   visits (07c9: as the wave has passes); at the console's 0xFFFF the host's stop would never end a ray the
+//   console would not have, and the lower cap does end some that the console would have walked on.
 // - The LDS stack and the walk's registers are gone with the walk.
 // - `kind` and `bound`: the hit kind the walk is entered with and the matched path's bound (shadow_rays_body_at).
 ShadowRaysHit shadow_rays_trace_at(RaytracingAccelerationStructure scene, float3 origin, float tmin, float3 direction,
@@ -642,8 +653,9 @@ ShadowRaysHit shadow_rays_trace_at(RaytracingAccelerationStructure scene, float3
     {
         // The stop (above): a capped lane leaves with nothing committed.
         h.count += 1u;
-        if (h.count > 65534u)
+        if (h.count >= SHADOW_RAYS_CANDIDATE_CAP)
         {
+            h.count = 65535u;
             h.cap = 4294967295u;
             q.Abort();
             break;

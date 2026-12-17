@@ -74,7 +74,7 @@ pub(crate) fn on() -> bool {
     *ON.get_or_init(|| {
         let asked = std::env::var("LARP_DEFER_LISTS").ok().map(|v| v.trim().to_ascii_lowercase());
         let auto = asked.as_deref() == Some("auto");
-        // Default ON in VODKA (benchmarked +6.8% city FPS, 100% GPU util); opt out via `LARP_DEFER_LISTS=0`/`off`.
+        // Default ON in Leonida 6 (benchmarked +6.8% city FPS, 100% GPU util); opt out via `LARP_DEFER_LISTS=0`/`off`.
         let enabled = match asked.as_deref() {
             Some("0" | "off" | "false" | "no") => false,
             _ => true,
@@ -1073,7 +1073,7 @@ fn promote_pending(
 /// The lists of ours for the title lists of a submission, in order, each
 /// translated to its end (lists not written down as they are).
 ///
-/// Batch-aware submission drain (VODKA Wave 8): closes and marks every front
+/// Batch-aware submission drain (Leonida 6 Wave 8): closes and marks every front
 /// list in the batch upfront, promotes still-queued recordings of this
 /// blocking submission to the front of [`READY`] ahead of next-frame lists,
 /// and lets the submitting thread steal & translate any queued recording in

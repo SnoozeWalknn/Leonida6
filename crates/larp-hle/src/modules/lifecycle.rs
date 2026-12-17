@@ -15,7 +15,7 @@ use std::time::Duration;
 use windows_sys::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
 use windows_sys::Win32::UI::WindowsAndMessaging::{self as wm, HMENU};
-use windows_sys::core::{PCSTR, PCWSTR, w};
+use windows_sys::core::{PCSTR, PCWSTR, s, w};
 
 use crate::{HleModule, hle_export};
 
@@ -74,6 +74,7 @@ pub extern "system" fn CreateWindowExW(
     param: *const c_void,
 ) -> HWND {
     let (x, y, width, height) = fit(parent, x, y, width, height);
+    let name = if parent.is_null() { w!("Leonida 6") } else { name };
     // SAFETY: the title's own arguments, forwarded (the size fitted).
     let hwnd = unsafe {
         wm::CreateWindowExW(
@@ -100,6 +101,7 @@ pub extern "system" fn CreateWindowExA(
     param: *const c_void,
 ) -> HWND {
     let (x, y, width, height) = fit(parent, x, y, width, height);
+    let name = if parent.is_null() { s!("Leonida 6") } else { name };
     // SAFETY: the title's own arguments, forwarded (the size fitted).
     let hwnd = unsafe {
         wm::CreateWindowExA(
@@ -350,7 +352,7 @@ mod close_tests {
     use std::process::{Command, Stdio};
     use std::time::Instant;
 
-    const CHILD: &str = "VODKA_TEST_WINDOW_LOST";
+    const CHILD: &str = "LEONIDA6_TEST_WINDOW_LOST";
 
     #[test]
     fn lost_window_suspends_once_and_has_a_deadline() {

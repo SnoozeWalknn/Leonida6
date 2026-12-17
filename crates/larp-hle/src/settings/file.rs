@@ -44,7 +44,14 @@ impl File {
         File {
             bom,
             newline: if text.contains("\r\n") { "\r\n" } else { "\n" },
-            lines: text.lines().map(str::to_owned).collect(),
+            lines: text
+                .lines()
+                .map(|l| match entry(l).and_then(|(k, _)| larp_game::settings::from_larpcity_key(k).map(|ours| (k, ours))) {
+                    // A LarpCity key is read, and saved again, as ours.
+                    Some((theirs, ours)) => l.replacen(theirs, ours, 1),
+                    None => l.to_owned(),
+                })
+                .collect(),
         }
     }
 

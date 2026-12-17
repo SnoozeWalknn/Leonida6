@@ -1441,7 +1441,7 @@ fn in_structure_memory(at: u64) -> bool {
 }
 
 /// Radeon can hang while tracing a top level that is still waiting
-/// for its first build (vodka-rdna 48c2cb4, SousaTrashBin 747eec1).
+/// for its first build (leonida6-rdna 48c2cb4, SousaTrashBin 747eec1).
 /// Other adapters retain the existing empty-TLAS fallback by default.
 fn drop_unbuilt() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
@@ -3044,7 +3044,7 @@ fn compactable_after_build(flags: u32, updating: bool, prev_compactable: bool) -
     flags & ALLOW_COMPACTION != 0 || (updating && prev_compactable)
 }
 
-// Tequila v0.2.0 (vaststudios, VODKA #669). Only a full build can emit a compacted size.
+// Tequila v0.2.0 (vaststudios, Leonida 6 #669). Only a full build can emit a compacted size.
 // Remember allocation failure as well, so one batch attempts it at most once.
 fn compaction_buffer<T>(
     post: &std::cell::OnceCell<Option<T>>,

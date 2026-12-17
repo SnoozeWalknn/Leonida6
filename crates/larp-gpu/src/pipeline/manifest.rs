@@ -5,7 +5,7 @@
 //! describing its host pipeline (`HostPipeline::new`) to learn that name.
 //!
 //! Ported from LarpCity (`gamingwithhomie69/larpcity` `pipeline/manifest.rs`,
-//! GPL-3.0-or-later) and adapted to VODKA's shader-cache identity and runtime
+//! GPL-3.0-or-later) and adapted to Leonida 6's shader-cache identity and runtime
 //! switches.
 //!
 //! A blob's name is a hash of the host description, which follows from the
@@ -146,6 +146,11 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_MMCSS_RELAY",
     "LARP_ALIAS_TILED",
     "LARP_LATEWARP_PATH",
+    "LARP_TEXEVENT_THREADS",
+    "LARP_STAGING_IDLE_MS",
+    "LARP_DSTORAGE_STAGING_MB",
+    "LARP_JOIN_WAKE",
+    "LARP_WAIT_SPIN_US",
 ];
 /// Nor do those with these prefixes.
 const RUNTIME_ONLY_PREFIXES: [&str; 3] = ["LARP_PRELOAD_", "LARP_LOG_", "LARP_FRAME_WARP"];

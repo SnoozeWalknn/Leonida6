@@ -223,8 +223,10 @@ pub fn constant_uploads(blake3_hex: &str, base: usize) {
 /// 2 MiB pages.
 const WC_HEAP: u64 = 0xF000_0000;
 /// The alias pool's pages given to the title in place of the console's
-/// (2 GiB): the title turns the count into bytes in 32 bits.
-const ALIAS_PAGES: u32 = 0x8000;
+/// (4 GiB - 64 KiB, ported from LarpCity #4585): the title turns the count
+/// into bytes in 32 bits (`count << 16`), so `0xFFFF` is the largest count
+/// that does not wrap to 0 and covers 4K/Ultra Series X alias budgets.
+const ALIAS_PAGES: u32 = 0xFFFF;
 
 /// `xmem_extheap_alloc_vfn` and `xmem_extheap_free_vfn` as they were.
 static WC_HEAP_ALLOC: AtomicUsize = AtomicUsize::new(0);
@@ -576,7 +578,7 @@ unsafe extern "system" fn slot_ensure_locked(this: usize, size: u32, slot: usize
 
 /// Serialize slot changes and reject the -1 link in the free-node test (#344).
 /// Ported from larpcity/larp#709 by deebsy, based on lobomfz/VIctory-xmem#466
-/// by vMohammad24 (GPL-3.0-or-later). VODKA ports by Kal0s-design and rinsrevenge.
+/// by vMohammad24 (GPL-3.0-or-later). Leonida 6 ports by Kal0s-design and rinsrevenge.
 ///
 /// # Safety
 /// `base` must map the image identified by `blake3_hex` for the lifetime
@@ -1212,9 +1214,10 @@ pub fn render_phases_create(blake3_hex: &str, base: usize) {
 /// `frame_game_state_ingame_tick_q` as it was.
 static INGAME_TICK: AtomicUsize = AtomicUsize::new(0);
 
-/// In place of `frame_game_state_ingame_tick_q(state)`: the function,
-/// between the driver's sleep with the start of a frame's simulation and
-/// that simulation's end (`larp_gpu::reflex`).
+/// In place of `frame_game_state_ingame_tick_q(state)`: the driver's Anti-Lag
+/// 2 update just before the tick reads the pad (`larp_gpu::antilag`), then
+/// the function, between the driver's sleep with the start of a frame's
+/// simulation and that simulation's end (`larp_gpu::reflex`).
 extern "system" fn ingame_ticking(state: usize) -> usize {
     // SAFETY: the function as it was; its caller passes the state alone.
     let original: extern "system" fn(usize) -> usize = unsafe { std::mem::transmute(INGAME_TICK.load(Ordering::Acquire)) };
@@ -2186,6 +2189,8 @@ extern "system" fn settings_asked(manager: usize) -> u64 {
     // SAFETY: the title's settings manager, at the entry of its update's
     // condition.
     unsafe { larp_hle::settings::asking(manager) };
+    // SAFETY: runs on the title's main update thread once per frame.
+    unsafe { larp_hle::money::tick() };
     // SAFETY: the function as it was, with its argument.
     let original: extern "system" fn(usize) -> u64 = unsafe { std::mem::transmute(SETTINGS_ASK.load(Ordering::Acquire)) };
     original(manager)
@@ -2307,6 +2312,68 @@ pub fn settings(blake3_hex: &str, base: usize) {
         }
     }
     larp_hle::settings::hooked(m, live);
+}
+
+/// `scrThread_interp` (`0x03DE2550`) trampoline for the Personal wheel's script-thread ticks.
+static SCRIPT_TICK: AtomicUsize = AtomicUsize::new(0);
+
+extern "system" fn personal_script_tick(a1: usize, a2: usize, a3: usize, a4: usize) -> usize {
+    // SAFETY: runs at entry to `scrThread_interp` with `a1` (`script_thread`) verified inside
+    // `script_tick`, forwarding all 4 x64 ABI argument registers untouched to the original.
+    unsafe { larp_hle::personal::script_tick(a1) };
+    let original: extern "system" fn(usize, usize, usize, usize) -> usize =
+        unsafe { std::mem::transmute(SCRIPT_TICK.load(Ordering::Acquire)) };
+    original(a1, a2, a3, a4)
+}
+
+/// Verifies and arms the live cash & trainer helpers (`larp_game::hooks::{Money, Trainer}`)
+/// for the F10 Mods tab, plus the Personal quick-select wheel declothing mod. Call before the title runs.
+pub fn money(blake3_hex: &str, base: usize) {
+    let Some(h) = larp_game::hooks::hooks(blake3_hex) else {
+        tracing::debug!("hook: none for this build (F10 Mods)");
+        return;
+    };
+    if let Some(spec) = h.money.as_ref() {
+        // SAFETY: `spec` is looked up by this image's BLAKE3 hash and every entry
+        // signature is verified inside `larp_hle::money::install`.
+        match unsafe { larp_hle::money::install(base, spec) } {
+            Ok(()) => tracing::info!("hook: armed live cash helpers for F10 Mods tab"),
+            Err(e) => tracing::warn!("hook: money mod not armed: {e}"),
+        }
+    }
+    if let Some(spec) = h.trainer.as_ref() {
+        // SAFETY: `spec` is looked up by this image's BLAKE3 hash and every entry
+        // signature is verified inside `larp_hle::money::install_trainer`.
+        match unsafe { larp_hle::money::install_trainer(base, spec) } {
+            Ok(()) => tracing::info!("hook: armed live trainer/world helpers for F10 Mods tab"),
+            Err(e) => tracing::warn!("hook: trainer mods not armed: {e}"),
+        }
+    }
+    // SAFETY: `personal::install` verifies every 1.0.2.1 entry signature before arming,
+    // and `larp_loader::detour` checks the exact 19-byte prologue of `scrThread_interp`.
+    match unsafe { larp_hle::personal::install(base) } {
+        Ok(()) => {
+            match unsafe {
+                larp_loader::detour(
+                    base + larp_hle::personal::SCRIPT_TICK_RVA,
+                    larp_hle::personal::SCRIPT_TICK_PROLOGUE,
+                    &[],
+                    personal_script_tick as *const () as usize,
+                    &SCRIPT_TICK,
+                )
+            } {
+                Ok(()) => {
+                    larp_hle::personal::set_armed(true);
+                    tracing::info!(
+                        "hook: armed Personal quick-select wheel tab at title+{:#x}",
+                        larp_hle::personal::SCRIPT_TICK_RVA
+                    );
+                }
+                Err(e) => tracing::warn!("hook: Personal wheel script_tick detour not placed: {e}"),
+            }
+        }
+        Err(e) => tracing::warn!("hook: Personal wheel mod not armed: {e}"),
+    }
 }
 
 /// Leaves out the darker vignette when aiming or moving fast in the image at `base` when the

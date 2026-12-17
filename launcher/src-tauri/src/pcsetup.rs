@@ -581,7 +581,7 @@ fn hags_check(mode: Option<u32>) -> Check {
 
 /// Files of the game dump whose absence the title asserts on.
 const GAME_FILES: &[(&str, &str)] = &[
-    ("appdata0.rpf", "appdata0.rpf next to game_scarlett_master.exe"),
+    ("appdata0.rpf", "appdata0.rpf next to title.exe"),
     (r"data\ttdb\graphics\ttdb_graphics.ttpf", r"data\ttdb\graphics\ttdb_graphics.ttpf"),
 ];
 

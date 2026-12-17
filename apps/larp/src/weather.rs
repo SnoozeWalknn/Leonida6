@@ -1017,9 +1017,12 @@ extern "system" fn hook_update_dynamic() {
                 wd.last_story_rank = story_min_rank;
             }
 
-            // Fix 6: Monotonic season reconciliation (never demotes subseasons).
+            // Fix 6: Monotonic season reconciliation (never demotes subseasons, and respects
+            // manual season overrides from the F10 Mods trainer until weather is reset).
             if PENDING_SEASON_SYNC.load(Ordering::Acquire) {
-                if story_min_rank <= cur_rank {
+                if larp_hle::money::trainer_season_overridden() {
+                    PENDING_SEASON_SYNC.store(false, Ordering::Release);
+                } else if story_min_rank <= cur_rank {
                     PENDING_SEASON_SYNC.store(false, Ordering::Release);
                 } else if on_mission == 0
                     && active_presets == 0
@@ -1033,8 +1036,10 @@ extern "system" fn hook_update_dynamic() {
                 }
             }
 
-            // Fix 7: Free-roam orphaned-lock / freeze watchdog.
-            let has_lock = force_type >= 0 || frozen != 0;
+            // Fix 7: Free-roam orphaned-lock / freeze watchdog (paused while the F10 Mods
+            // trainer intentionally holds a weather preset or Freeze Weather).
+            let trainer_lock = larp_hle::money::trainer_weather_locked();
+            let has_lock = !trainer_lock && (force_type >= 0 || frozen != 0);
             let in_freeroam =
                 on_mission == 0 && active_presets == 0 && !release_in_flight && !script_trans_active;
             if has_lock && in_freeroam {

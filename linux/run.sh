@@ -13,12 +13,15 @@ while (($#)); do
             mode=${1#--} ;;
         --print-env) print_env=1 ;;
         -h|--help)
-            echo 'Usage: bash linux/run.sh [--print-env] [--dry-run] GAME_EXE_OR_DIR [-- vodka run options...]'
+            echo 'Usage: bash linux/run.sh [--print-env] [--dry-run] GAME_EXE_OR_DIR [-- leonida6 run options...]'
+            echo '       bash linux/run.sh [--print-env] --prepare full|balanced|fast GAME_EXE_OR_DIR'
             echo '       bash linux/run.sh [--print-env] --config'
             echo 'Only --print-env skips Wine/Proton. --dry-run loads the title and stops after import binding.'
             exit 0 ;;
-        --) shift; break ;;
-        -*) die "Unknown option $1. Put vodka run options after --." ;;
+        --)
+            [[ $mode != prepare ]] || die '--prepare takes no additional arguments.'
+            shift; break ;;
+        -*) die "Unknown option $1. Put leonida6 run options after --." ;;
         *) [[ -z $game ]] || die 'Pass one game path.'; game=$1 ;;
     esac
     shift
@@ -37,8 +40,8 @@ else
     game=${game:-${LARP_GAME_EXE:-}}
     [[ -n $game ]] || die 'Pass the game executable or folder, or set LARP_GAME_EXE.'
     if [[ -d $game ]]; then
-        [[ -f $game/game_scarlett_master.exe ]] || game=$game/game
-        game=$game/game_scarlett_master.exe
+        [[ -f $game/title.exe ]] || game=$game/game
+        game=$game/title.exe
     fi
     [[ -f $game && -r $game ]] || die "Game executable missing or unreadable: $game"
     game=$(linux_path "$game")
@@ -52,7 +55,21 @@ export LARP_DATA_DIR LARP_CACHE_DIR LARP_SHADER_REPLACE
 LARP_DATA_DIR=$(wine_path "$data")
 LARP_CACHE_DIR=$(wine_path "$cache")
 LARP_SHADER_REPLACE=$(wine_path "$shaders")
-# Explicit optional runtime folders and key bindings use Windows paths
+# Some Proton builds lose the Windows process's stderr. An explicitly
+# empty override disables the extra log, including under Proton.
+if [[ $runner == proton ]]; then
+    export LARP_LOG_FILE=${LARP_LOG_FILE-"$cache/last-run.log"}
+fi
+# Check before linux_path resolves links. A redirected log must not
+# truncate an unrelated file or block launch on a pipe.
+if [[ ${LARP_LOG_FILE:-} == /* && ( -L $LARP_LOG_FILE || ( -e $LARP_LOG_FILE && ! -f $LARP_LOG_FILE ) ) ]]; then
+    printf 'Skipping non-regular Leonida 6 log: %s\n' "$LARP_LOG_FILE" >&2
+    export LARP_LOG_FILE=
+fi
+if ((!print_env)) && [[ -n ${LARP_LOG_FILE:-} ]]; then
+    printf 'Leonida 6 log: %s\n' "$LARP_LOG_FILE" >&2
+fi
+# Explicit optional runtime folders, bindings and logs use Windows paths
 # inside the CLI. Keep already translated Windows overrides intact.
 extra_paths=()
 for key in LARP_FSR_PATH LARP_DLSS_PATH LARP_STREAMLINE_DIR LARP_XESS_PATH LARP_SDL_PATH LARP_MODS_DIR LARP_MNK_BINDINGS; do
@@ -78,7 +95,7 @@ fi
 export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}d3dcompiler_47=n"
 # Pass a Windows path to avoid GE-Proton routing the CLI via a GUI shim
 # which loses stdout and the process exit status.
-cmd=("$command_path" "$(wine_path "$bin/vodka.exe")" "${args[@]}")
+cmd=("$command_path" "$(wine_path "$bin/leonida6.exe")" "${args[@]}")
 if ((print_env)); then
     printf 'Runner=%s\nWINEPREFIX=%s\nLARP_DATA_DIR=%s\nLARP_CACHE_DIR=%s\nLARP_SHADER_REPLACE=%s\n' \
         "$runner" "$WINEPREFIX" "$LARP_DATA_DIR" "$LARP_CACHE_DIR" "$LARP_SHADER_REPLACE"

@@ -1275,6 +1275,10 @@ pub struct Hooks {
     /// The aim and speed vignette's two blocks (`apps/larp` `hooks.rs` `aim_vignette`).
     pub aim_vignette: Option<AimVignette>,
     pub population: Option<Population>,
+    /// Player inventory / cash helpers for the live F10 Mods tab (`larp_hle::money`).
+    pub money: Option<Money>,
+    /// Live gameplay/world trainer helpers for the F10 Mods tab (`larp_hle::money`).
+    pub trainer: Option<Trainer>,
 }
 
 const HOOKS: &[Hooks] = &[Hooks {
@@ -1987,7 +1991,7 @@ const HOOKS: &[Hooks] = &[Hooks {
         },
         force_stereo_rva: 0x9AE_A534,
     }),
-    // SlyWater (vodka #930), from larpcity/larp #211. After taking the lock
+    // SlyWater (leonida6 #930), from larpcity/larp #211. After taking the lock
     // at +0x4B40, the mixer tests [rdi+0x52C]. The original JE skips the
     // unlock. The normal exit passes the same manager in RCX to +0x4D9DAB0.
     audio_mix_unlock: Some(Load {
@@ -2170,6 +2174,351 @@ const HOOKS: &[Hooks] = &[Hooks {
             rip_relative: &[4],
         },
     }),
+    money: Some(Money {
+        // mov rax, [rip+disp32]; test rax, rax; je +0x0b; mov ecx, [rax+9Ch].
+        get_local_inventory: Function {
+            rva: 0x2ED_E700,
+            entry: &[0x48, 0x8B, 0x05, 0x31, 0x87, 0xC7, 0x07, 0x48, 0x85, 0xC0, 0x74, 0x0B],
+            rip_relative: &[3],
+        },
+        // push r15, r14, r13, r12, rsi, rdi, rbp, rbx; sub rsp, 348h.
+        add_item: Function {
+            rva: 0x2EC_47E0,
+            entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53],
+            rip_relative: &[],
+        },
+        // push r15, r14, r13, r12, rsi, rdi, rbp, rbx; sub rsp, 178h.
+        remove_item: Function {
+            rva: 0x2EC_18F0,
+            entry: &[
+                0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x81, 0xEC, 0x78,
+                0x01, 0x00, 0x00,
+            ],
+            rip_relative: &[],
+        },
+        // sub rsp, 28h; mov rax, [rip+disp32]; test rax, rax; je +0x17.
+        get_local_wallet_cash: Function {
+            rva: 0xB7_C9E0,
+            entry: &[0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0x05, 0x4D, 0xA4, 0xFD, 0x09],
+            rip_relative: &[7],
+        },
+        // sub rsp, 28h; mov rax, [rip+disp32]; test rax, rax; je +0x17.
+        get_local_bank_cash: Function {
+            rva: 0xB7_C910,
+            entry: &[0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0x05, 0x1D, 0xA5, 0xFD, 0x09],
+            rip_relative: &[7],
+        },
+        // sub rsp, 28h; mov rax, [rip+disp32]; test rax, rax; je +0x17.
+        get_local_total_cash: Function {
+            rva: 0xB7_CA30,
+            entry: &[0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0x05, 0xFD, 0xA3, 0xFD, 0x09],
+            rip_relative: &[7],
+        },
+        invalid_txn_id: 0xAB3_CD80,
+    }),
+    trainer: Some(Trainer {
+        local_player_ped: 0xAB5_6E38,
+        local_player_vehicle: 0xAB7_60C8,
+        spawn_blocked_flag: 0x98F_78A9,
+        weather_count: 0xAB4_5E80,
+        weather_types_ptr: 0xAB4_5EB8,
+        weather_prev_type: 0xAB4_6190,
+        weather_override_type: 0xAB4_6418,
+        weather_release_dur: 0xAB4_61C0,
+        weather_release_pending: 0xAB4_61C6,
+        weather_hold_until: 0xAB4_61C8,
+        weather_live_rain: 0xAB4_6204,
+        rain_level_override: 0xAB4_6410,
+        wetness_override: 0xAB4_6414,
+        weather_sets_ptr: 0xAB4_6538,
+        weather_set_count: 0xAB4_6540,
+        active_cycle_idx: 0xAB4_6548,
+        active_season_idx: 0xAB4_654C,
+        // push rsi; sub rsp, 20h; call 0x4db7b80
+        is_ped_dead: Function {
+            rva: 0x4E3_FA30,
+            entry: &[0x56, 0x48, 0x83, 0xEC, 0x20, 0xE8, 0x46, 0x81, 0xF7, 0xFF],
+            rip_relative: &[],
+        },
+        // sub rsp, 28h; xor edx, edx; call 0x1a596c0
+        heal_ped: Function {
+            rva: 0x2B8_3C90,
+            entry: &[0x48, 0x83, 0xEC, 0x28, 0x31, 0xD2, 0xE8, 0x25, 0x5A, 0xED, 0xFE, 0x48],
+            rip_relative: &[],
+        },
+        // push rsi; sub rsp, 20h; mov rax, [rcx+20h]; mov rsi, rcx
+        refill_armor: Function {
+            rva: 0xC6_5570,
+            entry: &[0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x41, 0x20, 0x48, 0x89, 0xCE],
+            rip_relative: &[],
+        },
+        // mov eax, ecx; and eax, 3e0000h; cmp eax, 60000h
+        get_stamina_comp: Function {
+            rva: 0x4E7_26B0,
+            entry: &[0x89, 0xC8, 0x25, 0x00, 0x00, 0x3E, 0x00, 0x3D, 0x00, 0x00, 0x06, 0x00],
+            rip_relative: &[],
+        },
+        // push rsi; sub rsp, 20h; mov rsi, rcx; mov ecx, [rcx+9Ch]
+        repair_vehicle: Function {
+            rva: 0x1D1_B1C0,
+            entry: &[0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0xCE, 0x8B, 0x89, 0x9C, 0x00],
+            rip_relative: &[],
+        },
+        // mov eax, ecx; and eax, 3e0000h; cmp eax, 40000h
+        get_veh_parts: Function {
+            rva: 0x505_72A0,
+            entry: &[0x89, 0xC8, 0x25, 0x00, 0x00, 0x3E, 0x00, 0x3D, 0x00, 0x00, 0x04, 0x00],
+            rip_relative: &[],
+        },
+        // vmovss xmm0, [rcx]; jmp 0x4a980
+        repair_veh_part: Function {
+            rva: 0x3D2_E580,
+            entry: &[0xC5, 0xFA, 0x10, 0x09, 0xE9, 0xF7, 0xC3, 0x31, 0xFC],
+            rip_relative: &[],
+        },
+        // mov eax, ecx; and eax, 3e0000h; cmp eax, 60000h
+        get_wanted: Function {
+            rva: 0x4F6_8B80,
+            entry: &[0x89, 0xC8, 0x25, 0x00, 0x00, 0x3E, 0x00, 0x3D, 0x00, 0x00, 0x06, 0x00],
+            rip_relative: &[],
+        },
+        // push r15..rbx (CHEAT4 lower-wanted helper)
+        lower_wanted: Function {
+            rva: 0x236_7CB0,
+            entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53],
+            rip_relative: &[],
+        },
+        // push r15..rbx (CHEAT3 raise-wanted helper)
+        raise_wanted: Function {
+            rva: 0x236_7300,
+            entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53],
+            rip_relative: &[],
+        },
+        // push r15..rbx (SetPlayerWantedLevel(ped, level, lower, instant, arg5))
+        set_wanted: Function {
+            rva: 0x236_7480,
+            entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53],
+            rip_relative: &[],
+        },
+        // push rsi, rdi; sub rsp, 28h; cmp [0AB45E80h], ecx (SetWeatherTypeNowPersist)
+        set_weather_now_persist: Function {
+            rva: 0x237_1E60,
+            entry: &[0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x39, 0x0D, 0x14, 0x40, 0x7D, 0x08],
+            rip_relative: &[8],
+        },
+        // mov eax, [rip+8e70cbeh] (CWeather::LookupWeatherIndexByHash, resolves alias table + weather table)
+        lookup_weather_by_hash: Function {
+            rva: 0x1CD_5210,
+            entry: &[0x8B, 0x05, 0xBE, 0x0C, 0xE7, 0x08, 0x48, 0x85, 0xC0, 0x74, 0x1D, 0x48],
+            rip_relative: &[2],
+        },
+        // push r15, r14, rsi, rdi, rbp, rbx; sub rsp, 28h (SetWeatherCycleSeasonByIndex)
+        set_weather_cycle_season_idx: Function {
+            rva: 0x237_07D0,
+            entry: &[0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x28],
+            rip_relative: &[],
+        },
+        // push rsi, rdi, rbp, rbx; test rcx, rcx (64-bit model hash -> model index)
+        lookup_model: Function {
+            rva: 0x00B_F810,
+            entry: &[0x56, 0x57, 0x55, 0x53, 0x48, 0x85, 0xC9, 0x74, 0x4B, 0x44, 0x8B, 0x15],
+            rip_relative: &[],
+        },
+        // push rsi; sub rsp, 60h; mov [rsp+48h], edx; mov rsi, rcx (CStreaming::RequestModel)
+        request_model: Function {
+            rva: 0x3B2_5440,
+            entry: &[0x56, 0x48, 0x83, 0xEC, 0x60, 0x89, 0x54, 0x24, 0x48, 0x48, 0x89, 0xCE],
+            rip_relative: &[],
+        },
+        // jmp 0x51e7ff0 (CStreaming::HasModelLoaded)
+        has_model_loaded: Function {
+            rva: 0x3B2_54C0,
+            entry: &[0xE9, 0x2B, 0x2B, 0x6C, 0x01],
+            rip_relative: &[1],
+        },
+        // push rsi; sub rsp, 20h; movzx eax, word [rcx]; test eax, 3fffh (release streaming request)
+        release_model_req: Function {
+            rva: 0x52D_56F0,
+            entry: &[0x56, 0x48, 0x83, 0xEC, 0x20, 0x0F, 0xB7, 0x01, 0xA9, 0xFF, 0x3F, 0x00],
+            rip_relative: &[],
+        },
+        // push rsi; sub rsp, 7e0h; vmovaps [rsp+7d0h], xmm6
+        spawn_cheat_vehicle: Function {
+            rva: 0x301_1D30,
+            entry: &[0x56, 0x48, 0x81, 0xEC, 0xE0, 0x07, 0x00, 0x00, 0xC5, 0xF8, 0x29, 0xB4],
+            rip_relative: &[],
+        },
+        // sub rsp, 18h; vmovaps [rsp], xmm6; cmp byte [98f8278h], 0 (MISC::SET_TIME_SCALE)
+        set_time_scale: Function {
+            rva: 0x3E9_57B0,
+            entry: &[0x48, 0x83, 0xEC, 0x18, 0xC5, 0xF8, 0x29, 0x34, 0x24, 0x80, 0x3D, 0xB8],
+            rip_relative: &[],
+        },
+        // Clock/weather mutex & helpers (same RVAs as WeatherCalls, verified by entry bytes).
+        lock_mutex: Function {
+            rva: 0x000_4B40,
+            entry: &[0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53],
+            rip_relative: &[],
+        },
+        unlock_mutex: Function {
+            rva: 0x4D9_DAB0,
+            entry: &[0x48, 0x8B, 0x01, 0xFF, 0x49, 0x10, 0x75, 0x2A],
+            rip_relative: &[],
+        },
+        clear_forced_weather: Function {
+            rva: 0x237_0E70,
+            entry: &[0x48, 0x83, 0xEC, 0x28, 0xC5, 0xF0, 0x57, 0xC9],
+            rip_relative: &[],
+        },
+        add_seconds: Function {
+            rva: 0x51A_CFB0,
+            entry: &[0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC],
+            rip_relative: &[],
+        },
+        // Script entity handles, real invincibility & wanted cap/pursuit clear.
+        player_ped_handle: Function {
+            rva: 0x517_2940,
+            entry: &[0xC5, 0xF8, 0x57, 0xC0, 0x48, 0x89, 0xCA, 0xC5],
+            rip_relative: &[],
+        },
+        entity_to_script_handle: Function {
+            rva: 0x02A_6520,
+            entry: &[0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC],
+            rip_relative: &[],
+        },
+        set_entity_invincible: Function {
+            rva: 0x3C2_6990,
+            entry: &[0x56, 0x53, 0x48, 0x83, 0xEC, 0x38, 0x48, 0x8B],
+            rip_relative: &[],
+        },
+        set_physical_invincible: Function {
+            rva: 0x157_B6A0,
+            entry: &[0x48, 0x85, 0xC9, 0x74, 0x0D, 0x41, 0x89, 0xD0],
+            rip_relative: &[],
+        },
+        set_max_wanted_level: Function {
+            rva: 0x3E9_60C0,
+            entry: &[0x83, 0xF9, 0x06, 0xB8, 0x06, 0x00, 0x00, 0x00],
+            rip_relative: &[],
+        },
+        clear_pursuit: Function {
+            rva: 0x2AF_50A0,
+            entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54],
+            rip_relative: &[],
+        },
+        // Teleport (waypoint, forward, save/load, ground Z probe & collision streaming).
+        is_waypoint_active: Function {
+            rva: 0x0D8_A740,
+            entry: &[0x48, 0x83, 0xEC, 0x28, 0xE8, 0xF7, 0xE3, 0x13],
+            rip_relative: &[],
+        },
+        get_waypoint_coords: Function {
+            rva: 0x44F_6450,
+            entry: &[0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0xCE],
+            rip_relative: &[],
+        },
+        get_entity_coords: Function {
+            rva: 0x035_0100,
+            entry: &[0x56, 0x53, 0x48, 0x83, 0xEC, 0x38, 0x48, 0x89],
+            rip_relative: &[],
+        },
+        get_entity_forward_vector: Function {
+            rva: 0x5DA_B210,
+            entry: &[0x56, 0x48, 0x83, 0xEC, 0x30, 0xC5, 0xF8, 0x57],
+            rip_relative: &[],
+        },
+        set_entity_coords: Function {
+            rva: 0x5C3_0260,
+            entry: &[0x48, 0x83, 0xEC, 0x68, 0xC5, 0xF8, 0x28, 0x0A],
+            rip_relative: &[],
+        },
+        request_collision_at_coord: Function {
+            rva: 0x446_BD00,
+            entry: &[0x48, 0x89, 0xCA, 0x48, 0x8D, 0x0D, 0xE6, 0xBB],
+            rip_relative: &[],
+        },
+        get_ground_z_and_normal: Function {
+            rva: 0x19A_FE80,
+            entry: &[0x56, 0x57, 0x48, 0x83, 0xEC, 0x38, 0xC5, 0xF8],
+            rip_relative: &[],
+        },
+        freeze_entity_position: Function {
+            rva: 0x3C3_2630,
+            entry: &[0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83],
+            rip_relative: &[],
+        },
+        // Weapons & unlimited ammo.
+        set_ped_infinite_ammo_all: Function {
+            rva: 0x4AA_0880,
+            entry: &[0x53, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8B, 0x01],
+            rip_relative: &[],
+        },
+        set_ped_infinite_ammo_clip: Function {
+            rva: 0x4AA_0800,
+            entry: &[0x56, 0x53, 0x48, 0x83, 0xEC, 0x38, 0x48, 0x8B],
+            rip_relative: &[],
+        },
+        refill_current_weapon_ammo: Function {
+            rva: 0x4AA_5560,
+            entry: &[0x48, 0x85, 0xC9, 0x74, 0x0B, 0x8B, 0x89, 0x9C],
+            rip_relative: &[],
+        },
+        // Inventory live equip (hair, beard, outfits, hidden wearables) & ItemDatabase tags.
+        equip_inventory_item: Function {
+            rva: 0x2ED_7000,
+            entry: &[0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53],
+            rip_relative: &[],
+        },
+        // push r14, rsi, rdi, rbx; sub rsp, 38h; mov rbx, rdx (EquipItemAndMirror)
+        equip_inventory_item_mirror: Function {
+            rva: 0x2EE_6830,
+            entry: &[0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x38, 0x48, 0x89, 0xD3],
+            rip_relative: &[],
+        },
+        item_db_has_tag: Function {
+            rva: 0x19A_2FB0,
+            entry: &[0x48, 0x83, 0xEC, 0x28, 0x89, 0xCA, 0x48, 0x8B],
+            rip_relative: &[],
+        },
+        // Mirrored inventory lookup (verified inside `EquipItemAndMirror` at 0x2EE687D..0x2EE68A2).
+        has_mirror_inv: Function {
+            rva: 0x13F_4AB0,
+            entry: &[0x81, 0xC1, 0xFA, 0xFF, 0xFF, 0x3F, 0x83, 0xF9, 0x03, 0x0F, 0x92, 0xC0],
+            rip_relative: &[],
+        },
+        get_mirror_inv_id: Function {
+            rva: 0x103_6C0,
+            entry: &[0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x89, 0xCE],
+            rip_relative: &[],
+        },
+        get_inventory_by_id: Function {
+            rva: 0xB4_4D50,
+            entry: &[0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8D, 0xB1, 0x00, 0x78],
+            rip_relative: &[],
+        },
+        lookup_apparel_db: Function {
+            rva: 0x006_5FB0,
+            entry: &[
+                0x0F, 0xB6, 0xC1, 0x48, 0x8D, 0x0C, 0x40, 0xC1, 0xE1, 0x04, 0x48, 0x03, 0x0D,
+                0xFF, 0x06, 0xAF, 0x0A,
+            ],
+            rip_relative: &[13],
+        },
+        get_ped_info_comp: Function {
+            rva: 0x4E5_9150,
+            entry: &[0x89, 0xC8, 0x25, 0x00, 0x00, 0x3E, 0x00, 0x3D, 0x00, 0x00, 0x06, 0x00, 0x75, 0x3A],
+            rip_relative: &[],
+        },
+        inv_manager_ptr: 0xA92_2BD8,
+        model_hash_table: 0x76D_5CD0,
+        unlock_manager_ptr: 0xA92_2F90,
+        item_database_ptr: 0xABB_75A0,
+        script_mutex: 0xAAD_44E0,
+        clock: 0xAB5_CDC0,
+        clock_paused_flag: 0x7F0_28B3,
+        clock_time_scale: 0xAB4_9E78,
+        freeze_weather: 0xAB4_61D0,
+    }),
 }];
 
 /// The title's first-person view, which no control of its reaches
@@ -2310,6 +2659,109 @@ pub struct Population {
     pub vehicle_density: Function,
     /// `CVehiclePopulation` parked/ambient vehicle density multiplier (leaf returning `f32` in `xmm0`).
     pub vehicle_parked_density: Function,
+}
+
+/// Player inventory / cash helpers for the live F10 Mods menu (`larp_hle::money`).
+/// None of these are detoured; their signatures are verified at startup before
+/// storing the call targets used on the title's main update thread.
+#[derive(Debug, Clone, Copy)]
+pub struct Money {
+    /// Returns the active local player's `CInventory*` (null outside gameplay).
+    pub get_local_inventory: Function,
+    /// `add_item(inv, out_txn_id, item_hash, quantity, reason_hash, flags_ptr)`.
+    pub add_item: Function,
+    /// `remove_item(inv, out_txn_id, item_hash, quantity, slot_hash, reason_hash, flags_ptr, extra)`.
+    pub remove_item: Function,
+    /// Returns the active local player's wallet cash (`0x7C407083` in `0x96F2DE61`).
+    pub get_local_wallet_cash: Function,
+    /// Returns the active local player's bank account cash.
+    pub get_local_bank_cash: Function,
+    /// Returns the active local player's total cash (wallet + bank + stash).
+    pub get_local_total_cash: Function,
+    /// RVA of the global `u32` invalid-transaction-id sentinel.
+    pub invalid_txn_id: usize,
+}
+
+/// Live gameplay & world trainer helpers for the F10 Mods tab (`larp_hle::money`).
+/// None of these are detoured; every function's entry bytes are verified at startup
+/// before arming, and calls run strictly on the title's main update thread.
+#[derive(Debug, Clone, Copy)]
+pub struct Trainer {
+    pub local_player_ped: usize,
+    pub local_player_vehicle: usize,
+    pub spawn_blocked_flag: usize,
+    pub weather_count: usize,
+    pub weather_types_ptr: usize,
+    pub weather_prev_type: usize,
+    pub weather_override_type: usize,
+    pub weather_release_dur: usize,
+    pub weather_release_pending: usize,
+    pub weather_hold_until: usize,
+    pub weather_live_rain: usize,
+    pub rain_level_override: usize,
+    pub wetness_override: usize,
+    pub weather_sets_ptr: usize,
+    pub weather_set_count: usize,
+    pub active_cycle_idx: usize,
+    pub active_season_idx: usize,
+    pub is_ped_dead: Function,
+    pub heal_ped: Function,
+    pub refill_armor: Function,
+    pub get_stamina_comp: Function,
+    pub repair_vehicle: Function,
+    pub get_veh_parts: Function,
+    pub repair_veh_part: Function,
+    pub get_wanted: Function,
+    pub lower_wanted: Function,
+    pub raise_wanted: Function,
+    pub set_wanted: Function,
+    pub set_weather_now_persist: Function,
+    pub lookup_weather_by_hash: Function,
+    pub set_weather_cycle_season_idx: Function,
+    pub lookup_model: Function,
+    pub request_model: Function,
+    pub has_model_loaded: Function,
+    pub release_model_req: Function,
+    pub spawn_cheat_vehicle: Function,
+    pub set_time_scale: Function,
+    pub lock_mutex: Function,
+    pub unlock_mutex: Function,
+    pub clear_forced_weather: Function,
+    pub add_seconds: Function,
+    pub player_ped_handle: Function,
+    pub entity_to_script_handle: Function,
+    pub set_entity_invincible: Function,
+    pub set_physical_invincible: Function,
+    pub set_max_wanted_level: Function,
+    pub clear_pursuit: Function,
+    pub is_waypoint_active: Function,
+    pub get_waypoint_coords: Function,
+    pub get_entity_coords: Function,
+    pub get_entity_forward_vector: Function,
+    pub set_entity_coords: Function,
+    pub request_collision_at_coord: Function,
+    pub get_ground_z_and_normal: Function,
+    pub freeze_entity_position: Function,
+    pub set_ped_infinite_ammo_all: Function,
+    pub set_ped_infinite_ammo_clip: Function,
+    pub refill_current_weapon_ammo: Function,
+    pub equip_inventory_item: Function,
+    pub equip_inventory_item_mirror: Function,
+    pub item_db_has_tag: Function,
+    pub has_mirror_inv: Function,
+    pub get_mirror_inv_id: Function,
+    pub get_inventory_by_id: Function,
+    pub lookup_apparel_db: Function,
+    pub get_ped_info_comp: Function,
+    pub inv_manager_ptr: usize,
+    pub model_hash_table: usize,
+    pub unlock_manager_ptr: usize,
+    pub item_database_ptr: usize,
+    pub script_mutex: usize,
+    pub clock: usize,
+    pub clock_paused_flag: usize,
+    pub clock_time_scale: usize,
+    pub freeze_weather: usize,
 }
 
 /// The hooks of the build with this BLAKE3 hash, if we have any for it.
@@ -2456,5 +2908,86 @@ mod tests {
         assert_eq!(r.watermark, r.capacity + 0x12);
         assert_eq!(r.head_a, r.capacity + 0x14);
         assert_eq!(r.head_b, r.capacity + 0x16);
+    }
+
+    #[test]
+    fn trainer_table_is_consistent_with_weather_globals() {
+        let h = retail();
+        let t = h.trainer.expect("1.0.2.1 trainer entry");
+        let w = h.weather.expect("1.0.2.1 weather entry");
+        assert_eq!(t.script_mutex, w.globals.script_mutex);
+        assert_eq!(t.clock, w.globals.clock);
+        assert_eq!(t.clock_paused_flag, w.globals.clock_paused_flag);
+        assert_eq!(t.clock_time_scale, w.globals.clock_time_scale);
+        assert_eq!(t.freeze_weather, w.globals.freeze_weather);
+        assert_eq!(t.weather_override_type, w.globals.override_type_idx);
+        assert_eq!(t.weather_release_dur, w.globals.release_dur);
+        assert_eq!(t.weather_release_pending, w.globals.release_pending);
+        assert_eq!(t.weather_hold_until, w.globals.hold_until_epoch_sec);
+        assert_eq!(t.lock_mutex.rva, w.calls.lock_mutex);
+        assert_eq!(t.unlock_mutex.rva, w.calls.unlock_mutex);
+        assert_eq!(t.clear_forced_weather.rva, w.calls.clear_forced_weather);
+        assert_eq!(t.add_seconds.rva, w.calls.add_seconds);
+
+        let fns = [
+            t.is_ped_dead,
+            t.heal_ped,
+            t.refill_armor,
+            t.get_stamina_comp,
+            t.repair_vehicle,
+            t.get_veh_parts,
+            t.repair_veh_part,
+            t.get_wanted,
+            t.lower_wanted,
+            t.raise_wanted,
+            t.set_wanted,
+            t.set_weather_now_persist,
+            t.lookup_weather_by_hash,
+            t.set_weather_cycle_season_idx,
+            t.lookup_model,
+            t.request_model,
+            t.has_model_loaded,
+            t.release_model_req,
+            t.spawn_cheat_vehicle,
+            t.set_time_scale,
+            t.lock_mutex,
+            t.unlock_mutex,
+            t.clear_forced_weather,
+            t.add_seconds,
+            t.player_ped_handle,
+            t.entity_to_script_handle,
+            t.set_entity_invincible,
+            t.set_physical_invincible,
+            t.set_max_wanted_level,
+            t.clear_pursuit,
+            t.is_waypoint_active,
+            t.get_waypoint_coords,
+            t.get_entity_coords,
+            t.get_entity_forward_vector,
+            t.set_entity_coords,
+            t.request_collision_at_coord,
+            t.get_ground_z_and_normal,
+            t.freeze_entity_position,
+            t.set_ped_infinite_ammo_all,
+            t.set_ped_infinite_ammo_clip,
+            t.refill_current_weapon_ammo,
+            t.equip_inventory_item,
+            t.equip_inventory_item_mirror,
+            t.item_db_has_tag,
+            t.has_mirror_inv,
+            t.get_mirror_inv_id,
+            t.get_inventory_by_id,
+            t.lookup_apparel_db,
+            t.get_ped_info_comp,
+        ];
+        let mut rvas: Vec<usize> = fns.iter().map(|f| {
+            assert!(!f.entry.is_empty());
+            assert_ne!(f.rva, 0);
+            f.rva
+        }).collect();
+        let count = rvas.len();
+        rvas.sort_unstable();
+        rvas.dedup();
+        assert_eq!(rvas.len(), count, "duplicate trainer function RVA");
     }
 }

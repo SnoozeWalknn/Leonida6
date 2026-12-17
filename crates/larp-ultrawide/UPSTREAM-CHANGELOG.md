@@ -92,7 +92,7 @@
 - `CHANGELOG.md`, new README with previews for 21:9, 32:9, 64:9 and 8K.
 
 ### Removed
-- **`patch_mode`**: the game is always patched in memory and its files are never touched. If an older version patched `game_scarlett_master.exe` on disk, v0.1.2 puts the original back from `game_scarlett_master.exe.bak-uw` on its first start. A leftover `patch_mode` line in your ini is ignored.
+- **`patch_mode`**: the game is always patched in memory and its files are never touched. If an older version patched the title executable on disk, v0.1.2 puts the original back from its `.bak-uw` backup on its first start. A leftover `patch_mode` line in your ini is ignored.
 
 ### Fixed
 - **The UI is now nearly flawless below 2160p**: in v0.1.1 the HUD, minimap and menus kept their native-pixel layout and came out oversized on 1440p and 1080p screens. Gameplay HUD, D-pad view, pause menu, settings, help and the boot screen are now laid out as the game intends at 4K. The pause-menu map is the one exception (see Known issues).

@@ -557,7 +557,7 @@ fn start_raw_input_thread() {
     STARTED.get_or_init(|| {
         let (tx, rx) = std::sync::mpsc::sync_channel::<Result<(), String>>(1);
         let spawned = std::thread::Builder::new()
-            .name("vodka-raw-mouse".into())
+            .name("leonida6-raw-mouse".into())
             .spawn(move || {
                 use windows_sys::Win32::Foundation::ERROR_CLASS_ALREADY_EXISTS;
                 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -575,7 +575,7 @@ fn start_raw_input_thread() {
                 unsafe {
                     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
                 }
-                let class_name: Vec<u16> = "VodkaRawMouseInput\0".encode_utf16().collect();
+                let class_name: Vec<u16> = "Leonida6RawMouseInput\0".encode_utf16().collect();
                 // SAFETY: null requests the current executable's HMODULE.
                 let hinstance = unsafe { GetModuleHandleW(std::ptr::null()) };
                 let wc = WNDCLASSEXW {
@@ -904,7 +904,12 @@ unsafe fn hud_table(base: usize) -> Option<(u64, usize)> {
 
 /// The weapon / equipment / radio wheel shows (and no pause or shop menu).
 pub fn radial_wheel_active() -> bool {
-    let base = BASE.load(Ordering::Acquire);
+    radial_wheel_active_at(BASE.load(Ordering::Acquire))
+}
+
+/// Same as [`radial_wheel_active`], using an explicit title image `base` so
+/// controller-only users work even when `mouselook` is disabled.
+pub fn radial_wheel_active_at(base: usize) -> bool {
     if base == 0 || map_active() {
         return false;
     }
@@ -1924,7 +1929,7 @@ mod tests {
         }
     }
 
-    /// End to end: the real `vodka-raw-mouse` thread notices a later
+    /// End to end: the real `leonida6-raw-mouse` thread notices a later
     /// registration of the mouse and clears `RAW_THREAD_ACTIVE` so the game
     /// window path can take over.
     #[test]

@@ -465,9 +465,31 @@ fn menu_input(pad: PadState, mut keys: Vec<KeyState>) -> (PadState, Vec<KeyState
     let holding = larp_gpu::pipeline::holding_input();
     larp_gpu::framewarp::set_menu_locked(taken || holding);
     if taken {
+        crate::personal::on_menu_opened();
         (PadState::default(), Vec::new())
     } else {
-        if !holding {
+        let mut wpad = crate::personal::WheelPad {
+            buttons: pad.buttons,
+            left_x: pad.left_x,
+            left_y: pad.left_y,
+            right_x: pad.right_x,
+            right_y: pad.right_y,
+            left_trigger: pad.left_trigger,
+            right_trigger: pad.right_trigger,
+        };
+        let is_mnk = last_input() == Some(LastInput::KeyboardMouse);
+        let personal_taken = crate::personal::process_input(&mut wpad, &raw_vks, is_mnk);
+        pad.buttons = wpad.buttons;
+        pad.left_x = wpad.left_x;
+        pad.left_y = wpad.left_y;
+        pad.right_x = wpad.right_x;
+        pad.right_y = wpad.right_y;
+        pad.left_trigger = wpad.left_trigger;
+        pad.right_trigger = wpad.right_trigger;
+        if personal_taken {
+            keys.clear();
+        }
+        if !holding && !personal_taken {
             if larp_gpu::framewarp::active() {
                 larp_gpu::framewarp::set_vehicle(!matches!(crate::vehicle::seat(), crate::vehicle::Seat::None));
             }

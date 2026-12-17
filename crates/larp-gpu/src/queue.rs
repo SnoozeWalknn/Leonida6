@@ -325,7 +325,7 @@ fn submit_cut(this: This, lists: &[This]) {
 }
 
 /// `LARP_SUBMIT_AHEAD` (`crate::submitahead`): detached title submission sent on the layer thread.
-/// Ported from LarpCity PR #5706 (GPL-3.0-or-later), adapted to VODKA's
+/// Ported from LarpCity PR #5706 (GPL-3.0-or-later), adapted to Leonida 6's
 /// queue (`VecDeque<Held>` with the `WAITING_LEN` mirror).
 pub(crate) struct Ahead {
     queue: usize,
@@ -391,7 +391,7 @@ impl Ahead {
 }
 
 /// Keep the fast path in `release_held` in sync with every source of waits,
-/// including a queue waiting on its first fence (vodka-rdna 66a9a94).
+/// including a queue waiting on its first fence (leonida6-rdna 66a9a94).
 fn mark_waiting(this: This) {
     let mut waiting = lock(&WAITING);
     if !waiting.contains(&(this as usize)) {

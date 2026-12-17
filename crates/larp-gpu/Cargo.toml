@@ -30,6 +30,8 @@ windows = { workspace = true, features = [
     "Win32_System_Threading",
     "Win32_UI_WindowsAndMessaging",
 ] }
+# The performance panel's text (`overlay::glass`), in the embedded Inter font.
+fontdue = { version = "0.9", default-features = false, features = ["std"] }
 
 # D3D12 Memory Allocator (`d3d12ma/`, `build.rs`).
 [build-dependencies]

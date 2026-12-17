@@ -1,11 +1,12 @@
 <#
 .SYNOPSIS
-Copies a GitHub release of VODKA to the git.gtahub.st mirror (Forgejo), which the launcher's updater uses when GitHub is down.
+Copies a GitHub release of Leonida 6 to the git.gtahub.st mirror (Forgejo), which the launcher's updater uses when GitHub is down.
 
 .DESCRIPTION
-Pushes main and all tags to https://git.gtahub.st/skuza/vodka, creates the release for -Tag with the
-GitHub release's title and notes (unless it exists), and uploads vodka-win64.zip and SHA256SUMS.txt
-from -Dist. The SHA-256 of the zip is checked against SHA256SUMS.txt before anything is uploaded.
+Pushes main and all tags to https://git.gtahub.st/skuza/leonida6, creates the release for -Tag with the
+GitHub release's title and notes (unless it exists), and uploads leonida6-win64.zip and SHA256SUMS.txt
+from -Dist. Leonida6-Setup.exe and leonida6-linux-x86_64.tar.gz are included when listed in SHA256SUMS.txt.
+Each artifact is checked against its own checksum before anything is uploaded.
 
 The token is read from the file named by -TokenFile or from $env:GTAHUB_TOKEN. It needs the scopes
 "repository: Read and write" (and "user: Read and write" only to create the repository the first time).
@@ -20,9 +21,35 @@ param(
     [string]$Dist = (Join-Path (Split-Path -Parent $PSScriptRoot) 'dist'),
     [string]$TokenFile = '',
     [string]$Owner = 'skuza',
-    [string]$Repo = 'vodka'
+    [string]$Repo = 'leonida6',
+    [switch]$CheckAssets
 )
 $ErrorActionPreference = 'Stop'
+
+$sums = Join-Path $Dist 'SHA256SUMS.txt'
+$lines = @(Get-Content -LiteralPath $sums)
+$assets = @()
+foreach ($name in 'leonida6-win64.zip', 'Leonida6-Setup.exe', 'leonida6-linux-x86_64.tar.gz') {
+    $escaped = [regex]::Escape($name)
+    $entries = @($lines -cmatch "(^|[ \t])\*?$escaped[ \t]*$")
+    if ($entries.Count -eq 0 -and $name -ne 'leonida6-win64.zip') { continue }
+    if ($entries.Count -ne 1 -or $entries[0] -cnotmatch "^([0-9a-fA-F]{64})[ \t]+\*?$escaped[ \t]*$") {
+        throw "Expected one SHA256SUMS.txt entry for $name."
+    }
+    $expected = $Matches[1]
+    $path = Join-Path $Dist $name
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing $path" }
+    if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $expected) {
+        throw "SHA256SUMS.txt does not match $name."
+    }
+    $assets += $path
+}
+$assets += $sums
+if ($CheckAssets) {
+    $assets | ForEach-Object { Split-Path -Leaf $_ }
+    return
+}
+
 $token = if ($TokenFile) { (Get-Content -LiteralPath $TokenFile -Raw).Trim() } else { $env:GTAHUB_TOKEN }
 if (-not $token) { throw 'No token: pass -TokenFile or set GTAHUB_TOKEN.' }
 $headers = @{ Authorization = "token $token" }
@@ -44,7 +71,7 @@ if (Test-Path -LiteralPath $setup) {
 }
 
 # Validate the source release before making any change on the mirror.
-$ghJson = gh release view $Tag -R skuza-oss/vodka --json tagName,name,body
+$ghJson = gh release view $Tag -R skuza-oss/leonida6 --json tagName,name,body
 if ($LASTEXITCODE -ne 0 -or -not $ghJson) {
     throw "Could not read the GitHub release $Tag (gh exit $LASTEXITCODE)."
 }

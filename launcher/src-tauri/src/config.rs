@@ -8,7 +8,75 @@ use serde::{Deserialize, Serialize};
 
 use crate::settings::{self, DEFAULT, SETTINGS};
 
-pub const GAME_EXE: &str = "game_scarlett_master.exe";
+pub const GAME_EXE: &str = "title.exe";
+
+/// Extracts the `<Executable Name="..."/>` filename from `MicrosoftGame.config`.
+fn extract_manifest_executable(xml: &str) -> Option<&str> {
+    let mut rest = xml;
+    while let Some(pos) = rest.find("<Executable") {
+        rest = &rest[pos + "<Executable".len()..];
+        let end = rest.find('>')?;
+        let tag = &rest[..end];
+        if let Some(attr) = tag.find("Name=") {
+            let after = &tag[attr + "Name=".len()..];
+            let quote = after.chars().next()?;
+            if quote == '"' || quote == '\'' {
+                let inner = &after[1..];
+                if let Some(close) = inner.find(quote) {
+                    let name = inner[..close].trim();
+                    if !name.is_empty() && !name.contains(['/', '\\']) {
+                        return Some(name);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Resolves the title executable inside `dir` via `MicrosoftGame.config` (or fallback).
+pub fn resolve_game_exe(dir: &Path) -> Option<PathBuf> {
+    for manifest_name in ["MicrosoftGame.config", "MicrosoftGame.Config"] {
+        let manifest = dir.join(manifest_name);
+        if let Ok(text) = fs::read_to_string(&manifest)
+            && let Some(exe_name) = extract_manifest_executable(&text)
+        {
+            let candidate = dir.join(exe_name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    let direct = dir.join(GAME_EXE);
+    if direct.is_file() {
+        return Some(direct);
+    }
+    let has_game_marker = dir.join("appdata0.rpf").is_file()
+        || dir.join("MicrosoftGame.config").is_file()
+        || dir.join("MicrosoftGame.Config").is_file();
+    if has_game_marker {
+        let mut best: Option<(u64, PathBuf)> = None;
+        for entry in fs::read_dir(dir).ok()?.flatten() {
+            let p = entry.path();
+            if p.is_file()
+                && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+                && !p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                    let lo = n.to_ascii_lowercase();
+                    lo.starts_with("leonida6") || lo.starts_with("larp")
+                })
+            {
+                let len = entry.metadata().map(|m| m.len()).unwrap_or(0);
+                if best.as_ref().is_none_or(|(b, _)| len > *b) {
+                    best = Some((len, p));
+                }
+            }
+        }
+        if let Some((_, p)) = best {
+            return Some(p);
+        }
+    }
+    None
+}
 pub const THEME_TOKENS: &[&str] = &[
     "bg",
     "bg-elevated",
@@ -35,7 +103,7 @@ pub struct Paths {
     pub cache_dir: PathBuf,
     pub bindings: PathBuf,
     pub shader_replace: PathBuf,
-    /// Extra mods folder (`LARP_MODS_DIR`), searched before `mods` beside vodka.exe.
+    /// Extra mods folder (`LARP_MODS_DIR`), searched before `mods` beside leonida6.exe.
     pub mods_dir: PathBuf,
 }
 
@@ -469,7 +537,7 @@ pub fn is_launcher_exe(path: &Path) -> bool {
         .file_name()
         .and_then(|n| n.to_str())
         .is_some_and(|n| {
-            n.eq_ignore_ascii_case("vodka-launcher.exe")
+            n.eq_ignore_ascii_case("leonida6-launcher.exe")
                 || n.eq_ignore_ascii_case("larp-launcher.exe")
         });
     if by_name {
@@ -485,8 +553,8 @@ pub fn validate_path(key: &str, path: &Path) -> Result<()> {
     match key {
         "gameDir" => {
             ensure!(
-                absolute(path)?.join(GAME_EXE).is_file(),
-                "Select the folder containing {GAME_EXE}"
+                resolve_game_exe(&absolute(path)?).is_some(),
+                "Select the folder containing the title executable"
             );
         }
         "larpExe" => {
@@ -495,11 +563,11 @@ pub fn validate_path(key: &str, path: &Path) -> Result<()> {
                     && path
                         .extension()
                         .is_some_and(|ext| ext.eq_ignore_ascii_case("exe")),
-                "Select the VODKA executable (vodka.exe)"
+                "Select the Leonida 6 executable (leonida6.exe)"
             );
             ensure!(
                 !is_launcher_exe(path),
-                "That is the launcher itself (vodka-launcher.exe). Select vodka.exe instead."
+                "That is the launcher itself (leonida6-launcher.exe). Select leonida6.exe instead."
             );
         }
         "dataDir" => {
@@ -545,7 +613,7 @@ pub fn migrate_core_exe(paths: &mut Paths, beside: Option<&Path>) -> bool {
     if is_legacy_name
         && let Some(parent) = paths.larp_exe.parent()
     {
-        let sibling = parent.join("vodka.exe");
+        let sibling = parent.join("leonida6.exe");
         if sibling.is_file() {
             paths.larp_exe = sibling;
             return true;
@@ -554,9 +622,9 @@ pub fn migrate_core_exe(paths: &mut Paths, beside: Option<&Path>) -> bool {
     if (paths.larp_exe.as_os_str().is_empty() || !paths.larp_exe.is_file())
         && let Some(dir) = beside
     {
-        let beside_vodka = dir.join("vodka.exe");
-        if beside_vodka.is_file() {
-            paths.larp_exe = beside_vodka;
+        let beside_leonida6 = dir.join("leonida6.exe");
+        if beside_leonida6.is_file() {
+            paths.larp_exe = beside_leonida6;
             return true;
         }
     }
@@ -682,18 +750,18 @@ mod tests {
     }
 
     #[test]
-    fn migrates_legacy_larp_exe_to_vodka_exe() {
+    fn migrates_legacy_larp_exe_to_leonida6_exe() {
         let dir = tempfile::tempdir().unwrap();
         let legacy = dir.path().join("larp.exe");
-        let vodka = dir.path().join("vodka.exe");
+        let leonida6 = dir.path().join("leonida6.exe");
         fs::write(&legacy, b"old").unwrap();
-        fs::write(&vodka, b"new").unwrap();
+        fs::write(&leonida6, b"new").unwrap();
         let mut paths = Paths {
             larp_exe: legacy,
             ..Paths::default()
         };
         assert!(migrate_core_exe(&mut paths, None));
-        assert_eq!(paths.larp_exe, vodka);
+        assert_eq!(paths.larp_exe, leonida6);
     }
 
     #[test]

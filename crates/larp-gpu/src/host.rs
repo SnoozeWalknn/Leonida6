@@ -351,7 +351,7 @@ fn keep_copy(number: u64, (lease, list): Small) {
 /// Copy-queue work still needs a fence signal ([`Host::signal_copies`]).
 static COPIES_UNSIGNALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-// Adapted from VGLALALA/vodka-rdna b6572d08, via iceboerg00/larp-amd
+// Adapted from VGLALALA/leonida6-rdna b6572d08, via iceboerg00/larp-amd
 // be97eb5 (GPL-3.0). Keep the extra ordering opt-in on other adapters.
 fn new_tiles_after_copies(amd: bool, setting: Option<&str>) -> bool {
     match setting.map(str::trim) {
@@ -650,7 +650,7 @@ pub(crate) fn available_commit_headroom() -> Option<u64> {
     ok.then_some(m.ullAvailPageFile)
 }
 
-/// Optional card mirrors only. Adapted from dazacode's VODKA #919
+/// Optional card mirrors only. Adapted from dazacode's Leonida 6 #919
 /// (LarpCity #1162, Kelvaroq 0091/0099). Opt in with a positive MiB
 /// count. A system-only mirror can itself need a CPU snapshot on writes.
 fn host_ram_floor_mb(value: Option<&str>) -> u64 {
@@ -2146,7 +2146,7 @@ fn create(usage: HostUse) -> windows::core::Result<Host> {
         let amd = desc.VendorId == 0x1002;
         let rdna2 = amd && larp_shader::emit::rdna2_device(desc.DeviceId);
         // Set these before any worker, heap probe, or translation cache key
-        // is made (vodka-rdna 830c64b, 48f5910). The console DXGI shim
+        // is made (leonida6-rdna 830c64b, 48f5910). The console DXGI shim
         // always reports AMD and is not the host's adapter.
         larp_shader::emit::set_host_nvidia(nvidia);
         larp_shader::emit::set_host_amd(amd);
@@ -14929,8 +14929,6 @@ struct Meter {
     intervals: Vec<u32>,
     prep_copies: HitchCopies,
     back_copies: HitchCopies,
-    /// The caption the window had, once read.
-    caption: Option<Vec<u16>>,
     plots: Plots,
 }
 
@@ -14948,7 +14946,6 @@ impl Meter {
             intervals: Vec::new(),
             prep_copies: HitchCopies::default(),
             back_copies: HitchCopies::default(),
-            caption: None,
             plots: Plots::new(),
         }
     }
@@ -14960,6 +14957,7 @@ impl Meter {
     /// so what shows as uneven motion is the change from
     /// one time to the next.
     fn intervals_line(&mut self) {
+        crate::aniso::report();
         let mut times = std::mem::take(&mut self.intervals);
         if times.len() >= 2 {
             let mut steps: Vec<u32> = times.windows(2).map(|w| w[0].abs_diff(w[1])).collect();
@@ -15352,36 +15350,45 @@ impl Meter {
                 }
             }
         }
-        if self.caption.is_none() {
-            // The window's own text, read without a message.
-            let mut buffer = vec![0u16; 512];
-            // SAFETY: a window handle and a buffer of that length.
-            let n = unsafe { InternalGetWindowText(hwnd, &mut buffer) };
-            buffer.truncate(n.max(0) as usize);
-            self.caption = Some(buffer);
+        // Keep the window title cleanly branded as "Leonida 6" in the title bar,
+        // taskbar, and Alt-Tab switcher instead of showing "americas | larp ...".
+        const DESIRED: &[u16] = &[
+            b'L' as u16, b'e' as u16, b'o' as u16, b'n' as u16, b'i' as u16, b'd' as u16,
+            b'a' as u16, b' ' as u16, b'6' as u16,
+        ];
+        let mut current = [0u16; 64];
+        // SAFETY: a window handle and a stack buffer of that length.
+        let n = unsafe { InternalGetWindowText(hwnd, &mut current) };
+        if &current[..n.max(0) as usize] == DESIRED {
+            return;
         }
-        let Some(caption) = &self.caption else { return };
-        let text = format!(" | larp {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame");
-        let mut text: Vec<u16> = caption.iter().copied().chain(text.encode_utf16()).collect();
-        text.push(0);
         // Setting the text waits for the window's thread (a title thread,
-        // which may not pump for a while), so a thread of ours does it and
-        // presenting never waits; it takes the newest text when free.
-        static PENDING: Mutex<Option<(usize, Vec<u16>)>> = Mutex::new(None);
+        // which may not pump for a while), so a dedicated condvar-driven thread
+        // does it with zero idle wakeups and zero heap allocations.
+        static PENDING: std::sync::LazyLock<(Mutex<Option<usize>>, std::sync::Condvar)> =
+            std::sync::LazyLock::new(|| (Mutex::new(None), std::sync::Condvar::new()));
         static SETTER: std::sync::Once = std::sync::Once::new();
-        *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = Some((hwnd.0 as usize, text));
+        let (lock, cv) = &*PENDING;
+        *lock.lock().unwrap_or_else(|e| e.into_inner()) = Some(hwnd.0 as usize);
+        cv.notify_one();
         SETTER.call_once(|| {
             let _ = std::thread::Builder::new()
-                .name("larp-caption".into())
+                .name("leonida6-caption".into())
                 .spawn(|| {
+                    let (lock, cv) = &*PENDING;
                     loop {
-                        let next = PENDING.lock().unwrap_or_else(|e| e.into_inner()).take();
-                        match next {
-                            // SAFETY: a window handle and a NUL-terminated text.
-                            Some((hwnd, text)) => unsafe {
-                                let _ = SetWindowTextW(HWND(hwnd as *mut _), PCWSTR(text.as_ptr()));
-                            },
-                            None => std::thread::sleep(std::time::Duration::from_millis(100)),
+                        let target = {
+                            let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+                            while guard.is_none() {
+                                guard = cv.wait(guard).unwrap_or_else(|e| e.into_inner());
+                            }
+                            guard.take()
+                        };
+                        if let Some(hwnd) = target {
+                            // SAFETY: a window handle and a static NUL-terminated UTF-16 string.
+                            unsafe {
+                                let _ = SetWindowTextW(HWND(hwnd as *mut _), w!("Leonida 6"));
+                            }
                         }
                     }
                 });
@@ -15628,14 +15635,17 @@ impl Host {
             // The layer's panel over the frame, if one shows (expects and leaves `back` in COPY_DEST).
             // When the overlay is hidden, skip the redundant `state -> COPY_DEST` barrier and
             // transition directly `state -> PRESENT` below.
-            let overlay = if crate::overlay::shown() {
+            if crate::overlay::shown() {
                 if state != D3D12_RESOURCE_STATE_COPY_DEST {
                     to(&mut state, D3D12_RESOURCE_STATE_COPY_DEST);
                 }
-                crate::overlay::record(self, list, &back, format, width, height)
-            } else {
-                None
-            };
+                if let Some(panel) = crate::overlay::record(self, list, &back, format, width, height) {
+                    // Hold overlay resources on this present list until the GPU finishes it,
+                    // without calling `retire()` (which invalidates every recording thread's
+                    // RTV/DSV cache every frame).
+                    copy.hold(Box::new(panel));
+                }
+            }
             #[cfg(feature = "diagnostics")]
             let probe = if slot.is_some() { None } else { crate::capture::probe(&self.device, list, texture) };
             // Diagnostics: rows for the pass recorder's flash detector.
@@ -15660,10 +15670,6 @@ impl Host {
             };
             #[cfg(feature = "diagnostics")]
             crate::passrec::rows_sent(rows, flown);
-            if let Some(panel) = overlay {
-                // Until the list that copies from it has run.
-                retire(panel);
-            }
             if let Some((buffer, footprint)) = capture {
                 crate::capture::save_read_back(frame, &buffer, &footprint);
             }
@@ -17379,16 +17385,73 @@ fn fit_borderless(hwnd: HWND) -> Option<Fit> {
     }
 }
 
+/// Loads the app icon (large or small) from embedded Win32 icon resource ID `1`,
+/// falling back to a sibling `leonida6.ico` beside the executable.
+fn load_window_icon(instance: windows::Win32::Foundation::HMODULE, small: bool) -> HICON {
+    let (cx_metric, cy_metric) = if small {
+        (SM_CXSMICON, SM_CYSMICON)
+    } else {
+        (SM_CXICON, SM_CYICON)
+    };
+    // SAFETY: standard Win32 metrics and icon resource loading from our own module / file.
+    unsafe {
+        let cx = GetSystemMetrics(cx_metric);
+        let cy = GetSystemMetrics(cy_metric);
+        if let Ok(handle) = LoadImageW(
+            Some(instance.into()),
+            PCWSTR(1 as *const u16),
+            IMAGE_ICON,
+            cx,
+            cy,
+            LR_DEFAULTCOLOR,
+        ) {
+            if !handle.is_invalid() {
+                return HICON(handle.0);
+            }
+        }
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                let ico = dir.join("leonida6.ico");
+                if ico.is_file() {
+                    let wide: Vec<u16> = ico
+                        .as_os_str()
+                        .to_string_lossy()
+                        .encode_utf16()
+                        .chain(std::iter::once(0))
+                        .collect();
+                    if let Ok(handle) = LoadImageW(
+                        None,
+                        PCWSTR(wide.as_ptr()),
+                        IMAGE_ICON,
+                        cx,
+                        cy,
+                        LR_LOADFROMFILE,
+                    ) {
+                        if !handle.is_invalid() {
+                            return HICON(handle.0);
+                        }
+                    }
+                }
+            }
+        }
+        HICON::default()
+    }
+}
+
 fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
     const CLASS: PCWSTR = w!("larp");
     // SAFETY: registers our class once and creates a window of it.
     unsafe {
         let instance = GetModuleHandleW(None)?;
+        let icon_big = load_window_icon(instance, false);
+        let icon_small = load_window_icon(instance, true);
         let class = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: Some(window_proc),
             hInstance: instance.into(),
             lpszClassName: CLASS,
+            hIcon: icon_big,
+            hIconSm: icon_small,
             hCursor: LoadCursorW(None, IDC_ARROW)?,
             ..Default::default()
         };
@@ -17400,10 +17463,10 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
             bottom: height as i32,
         };
         AdjustWindowRect(&mut rect, WS_OVERLAPPEDWINDOW, false)?;
-        CreateWindowExW(
+        let hwnd = CreateWindowExW(
             WINDOW_EX_STYLE(0),
             CLASS,
-            w!("larp"),
+            w!("Leonida 6"),
             WS_OVERLAPPEDWINDOW | WS_VISIBLE,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
@@ -17413,7 +17476,14 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
             None,
             Some(instance.into()),
             None,
-        )
+        )?;
+        if !icon_big.is_invalid() {
+            SendMessageW(hwnd, WM_SETICON, Some(WPARAM(ICON_BIG as usize)), Some(LPARAM(icon_big.0 as isize)));
+        }
+        if !icon_small.is_invalid() {
+            SendMessageW(hwnd, WM_SETICON, Some(WPARAM(ICON_SMALL as usize)), Some(LPARAM(icon_small.0 as isize)));
+        }
+        Ok(hwnd)
     }
 }
 

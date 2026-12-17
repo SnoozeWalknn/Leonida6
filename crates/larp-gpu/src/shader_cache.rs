@@ -181,7 +181,7 @@ fn hash_source_normalized(hash: &mut blake3::Hasher, source: &str) {
 
 // Shared by the translation cache and the warm pipeline manifest.
 // Include the *effective* kill policy, which varies by Radeon generation
-// even when the environment is identical (vodka-rdna 48f5910).
+// even when the environment is identical (leonida6-rdna 48f5910).
 pub(crate) fn hash_amd_settings(hash: &mut blake3::Hasher) {
     if larp_shader::emit::host_is_amd() {
         hash.update(b"amd");

@@ -1276,7 +1276,7 @@ pub fn landed(into: Destination, ok: bool) {
 /// worker to create every texture. The drain visits ops front to back,
 /// so the helpers work from the back. Hosted::texture uses a OnceLock.
 /// The drain still resolves every reference and owns the command order.
-/// Adapted from larpcity/larp#5698, including VODKA's GPU detile ops.
+/// Adapted from larpcity/larp#5698, including Leonida 6's GPU detile ops.
 pub(crate) fn prepare_burst(ops: &[Op]) {
     const MIN_BATCH: usize = 64;
     if ops.len() < MIN_BATCH {
@@ -2106,13 +2106,26 @@ fn kept_limit(target: u64, cap: Option<u64>) -> u64 {
     cap.unwrap_or_else(|| (target / 24).clamp(128 << 20, 512 << 20))
 }
 
-/// `LARP_KEPT_MIPS_MB=<n>`: an optional override of [`kept_limit`], in MiB.
+/// The settings file's `kept_textures` in MiB ([`configure_kept`]); unset
+/// where nothing configured it.
+static KEPT_CONFIGURED: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+
+/// Sets this run's override of [`kept_limit`] in MiB (`None`: the
+/// automatic limit), before the store takes it; a later call changes
+/// nothing.
+pub fn configure_kept(mb: Option<u64>) {
+    let _ = KEPT_CONFIGURED.set(mb);
+}
+
+/// An optional override of [`kept_limit`], in bytes: the settings' (or,
+/// where nothing configured it, `LARP_KEPT_MIPS_MB=<n>` in MiB).
 fn kept_cap() -> Option<u64> {
     static CAP: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
     *CAP.get_or_init(|| {
-        std::env::var("LARP_KEPT_MIPS_MB")
-            .ok()
-            .and_then(|v| v.trim().parse::<u64>().ok())
+        KEPT_CONFIGURED
+            .get()
+            .copied()
+            .unwrap_or_else(|| std::env::var("LARP_KEPT_MIPS_MB").ok().and_then(|v| v.trim().parse::<u64>().ok()))
             .and_then(|mb| mb.checked_shl(20))
     })
 }

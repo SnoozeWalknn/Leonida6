@@ -210,9 +210,11 @@ pub(crate) fn adjust_console(words: &[u32; 27]) -> D3D12_SAMPLER_DESC {
     adjust(crate::sampler::console(words))
 }
 
-/// The sampler the title made, with the switch's offset on its bias. Off (the
-/// default): `desc` as it came, at the cost of one `OnceLock` read.
+/// The sampler the title made, filtered at `LARP_ANISO`'s level
+/// (`crate::aniso`), with the switch's offset on its bias. Both off (the
+/// default): `desc` as it came, at the cost of two lazy reads.
 pub(crate) fn adjust(desc: D3D12_SAMPLER_DESC) -> D3D12_SAMPLER_DESC {
+    let desc = crate::aniso::adjust(desc);
     let mode = mode();
     if mode == Mode::Off {
         return desc;

@@ -36,19 +36,102 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKVersion,DATA");
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKPath,DATA");
+        embed_app_icon();
     }
     replacements();
     build_id();
 }
 
-/// Embeds `VODKA_BUILD_ID` (set by `scripts/build-release.ps1` to the commit
+/// Embeds `leonida6.ico` as Win32 icon resource ID `1` and version metadata
+/// (`Leonida 6`) in the `leonida6` binary so Explorer, Task Manager, the Windows
+/// taskbar, and Alt-Tab display Leonida 6 and its icon.
+fn embed_app_icon() {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let ico = manifest_dir.join("leonida6.ico");
+    println!("cargo:rerun-if-changed={}", ico.display());
+    let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"));
+    let rc_path = out_dir.join("leonida6.rc");
+    let res_path = out_dir.join("leonida6.res");
+    let ver = env!("CARGO_PKG_VERSION");
+    let mut parts = ver.split('.').map(|p| p.parse::<u16>().unwrap_or(0));
+    let (v0, v1, v2) = (parts.next().unwrap_or(0), parts.next().unwrap_or(0), parts.next().unwrap_or(0));
+    let mut rc = String::new();
+    if ico.is_file() {
+        let escaped = ico.display().to_string().replace('\\', "\\\\");
+        rc.push_str(&format!("1 ICON \"{escaped}\"\r\n\r\n"));
+    }
+    rc.push_str(&format!(
+        "1 VERSIONINFO\r\n\
+         FILEVERSION {v0},{v1},{v2},0\r\n\
+         PRODUCTVERSION {v0},{v1},{v2},0\r\n\
+         FILEOS 0x40004L\r\n\
+         FILETYPE 0x1L\r\n\
+         BEGIN\r\n\
+             BLOCK \"StringFileInfo\"\r\n\
+             BEGIN\r\n\
+                 BLOCK \"040904B0\"\r\n\
+                 BEGIN\r\n\
+                     VALUE \"CompanyName\", \"Leonida 6\\0\"\r\n\
+                     VALUE \"FileDescription\", \"Leonida 6\\0\"\r\n\
+                     VALUE \"FileVersion\", \"{ver}\\0\"\r\n\
+                     VALUE \"InternalName\", \"leonida6\\0\"\r\n\
+                     VALUE \"OriginalFilename\", \"leonida6.exe\\0\"\r\n\
+                     VALUE \"ProductName\", \"Leonida 6\\0\"\r\n\
+                     VALUE \"ProductVersion\", \"{ver}\\0\"\r\n\
+                 END\r\n\
+             END\r\n\
+             BLOCK \"VarFileInfo\"\r\n\
+             BEGIN\r\n\
+                 VALUE \"Translation\", 0x0409, 1200\r\n\
+             END\r\n\
+         END\r\n"
+    ));
+    std::fs::write(&rc_path, rc)
+        .unwrap_or_else(|e| panic!("write {}: {e}", rc_path.display()));
+    let rc_exe = find_rc_exe();
+    let output = Command::new(&rc_exe)
+        .args(["/nologo", "/fo"])
+        .arg(&res_path)
+        .arg(&rc_path)
+        .output()
+        .unwrap_or_else(|e| panic!("rc.exe ({}) failed to start: {e}", rc_exe.display()));
+    if !output.status.success() {
+        panic!(
+            "rc.exe failed:\n{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    println!("cargo:rustc-link-arg-bins={}", res_path.display());
+}
+
+fn find_rc_exe() -> PathBuf {
+    #[cfg(windows)]
+    {
+        let kits = Path::new(r"C:\Program Files (x86)\Windows Kits\10\bin");
+        let mut found: Vec<PathBuf> = std::fs::read_dir(kits)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|version| version.path().join("x64").join("rc.exe"))
+            .filter(|exe| exe.is_file())
+            .collect();
+        found.sort();
+        if let Some(newest) = found.pop() {
+            return newest;
+        }
+    }
+    "rc.exe".into()
+}
+
+/// Embeds `LEONIDA6_BUILD_ID` (set by `scripts/build-release.ps1` to the commit
 /// and a per-build nonce; `dev` otherwise) as `BUILD_ID` in `main.rs`. The
 /// release script looks for that exact text in the executable it packages,
 /// so it cannot ship an executable left over from an earlier build.
 fn build_id() {
-    println!("cargo:rerun-if-env-changed=VODKA_BUILD_ID");
-    let id = std::env::var("VODKA_BUILD_ID").ok().filter(|v| !v.is_empty());
-    println!("cargo:rustc-env=VODKA_BUILD_ID={}", id.as_deref().unwrap_or("dev"));
+    println!("cargo:rerun-if-env-changed=LEONIDA6_BUILD_ID");
+    let id = std::env::var("LEONIDA6_BUILD_ID").ok().filter(|v| !v.is_empty());
+    println!("cargo:rustc-env=LEONIDA6_BUILD_ID={}", id.as_deref().unwrap_or("dev"));
 }
 
 /// A replacement's stage names and dxc's target profiles.

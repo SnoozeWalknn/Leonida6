@@ -1,5 +1,5 @@
 //! Narrow port of iceboerg00/larp-amd fdfe2bd (GPL-3.0) via
-//! VGLALALA/vodka-rdna bbd26617 (v1.2.3). Only the D3D12 call is in SEH.
+//! VGLALALA/leonida6-rdna bbd26617 (v1.2.3). Only the D3D12 call is in SEH.
 
 use larp_shader::emit::host::{PipelineDesc, create_pipeline};
 use windows::Win32::Graphics::Direct3D12::ID3D12PipelineState;

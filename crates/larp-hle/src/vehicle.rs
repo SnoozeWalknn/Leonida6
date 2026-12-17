@@ -387,6 +387,21 @@ fn in_play(base: usize) -> bool {
     }
 }
 
+/// Lets [`seat`], [`playing`] and [`is_cinematic_camera_active`] read the
+/// image at `base` for a reader that is not one of this module's options
+/// (`crate::fov`).
+///
+/// # Safety
+/// `base` is the mapped build 1.0.2.1 image.
+pub unsafe fn know_image(base: usize) {
+    BASE.store(base, Ordering::Release);
+}
+
+/// The title is in play: no front end, pause or map, and a local player.
+pub fn playing() -> bool {
+    in_world()
+}
+
 /// Whether the supported title has a local player and gameplay input is active.
 pub(crate) fn in_world() -> bool {
     let base = BASE.load(Ordering::Acquire);

@@ -25,14 +25,14 @@ export const pathFields: PathFieldMeta[] = [
     key: 'gameDir',
     label: 'Game Folder',
     shortLabel: 'Game',
-    help: 'Folder containing game_scarlett_master.exe',
+    help: 'Folder containing title.exe',
   },
   {
     key: 'larpExe',
-    label: 'VODKA Core (vodka.exe)',
-    shortLabel: 'vodka.exe',
+    label: 'Leonida 6 Core (leonida6.exe)',
+    shortLabel: 'leonida6.exe',
     ext: 'exe',
-    help: 'Path to vodka.exe',
+    help: 'Path to leonida6.exe',
   },
   {
     key: 'dataDir',

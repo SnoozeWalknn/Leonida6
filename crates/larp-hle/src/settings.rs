@@ -170,11 +170,11 @@ fn parse(s: &Setting, value: &str) -> Option<Pick> {
 fn parse_panel_scale_env(text: &str) -> Option<f64> {
     let text = text.trim();
     if let Ok(percent) = text.parse::<f64>()
-        && (75.0..=200.0).contains(&percent)
+        && (50.0..=200.0).contains(&percent)
     {
         return Some(percent / 100.0);
     }
-    parse_scale_env(text, 0.75, 2.0)
+    parse_scale_env(text, 0.5, 2.0)
 }
 
 fn parse_scale_env(text: &str, min: f64, max: f64) -> Option<f64> {
@@ -226,6 +226,12 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         },
         // One of the option's own values, by its text.
         Target::Reflex => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(text.trim())).map(|c| c.value),
+        // Also the switch's numbers: 0 off, 1 on.
+        Target::AntiLag2 => match text.trim() {
+            "0" => Some(0.0),
+            "1" => Some(1.0),
+            t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
+        },
         Target::FrameWarp => larp_gpu::framewarp::Mode::parse(&text).map(|m| f64::from(m as u8)),
         // The same, or the variable's numbers: 0 none, 1 or 2 one picture
         // to each frame, 3 two, 4 three.
@@ -246,7 +252,11 @@ fn env(s: &Setting) -> Option<(String, f64)> {
             "2" if s.target == Target::TextureDetail => Some(2.0),
             t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
         },
-        Target::RayReconstruction | Target::ScreenEffect(_) | Target::Hdr => {
+        Target::RayReconstruction
+        | Target::ScreenEffect(_)
+        | Target::Hdr
+        | Target::EvenPacing
+        | Target::AdaptiveStreaming => {
             match text.trim().to_ascii_lowercase().as_str() {
                 "0" | "off" | "false" | "no" => Some(0.0),
                 "1" | "on" | "true" | "yes" => Some(1.0),
@@ -264,6 +274,15 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         Target::DrawScale => parse_scale_env(&text, 0.20, 1.50),
         Target::CrowdDensity | Target::TrafficDensity => parse_scale_env(&text, 0.0, 1.50),
         Target::PanelScale => parse_panel_scale_env(&text),
+        // A level, `16` or `16x`; `off` or `0` for none.
+        Target::TextureFiltering => match larp_gpu::aniso::parse(&text) {
+            Some(level) => Some(f64::from(level)),
+            None if matches!(text.trim().to_ascii_lowercase().as_str(), "off" | "0") => Some(0.0),
+            None => None,
+        },
+        // Any number of MiB, as the variable always took.
+        Target::KeptTextures => text.trim().parse::<u32>().ok().filter(|&mb| mb <= 65_536).map(f64::from),
+        Target::WaterLightFix => None,
     };
     match value {
         Some(v) => Some((text.trim().to_owned(), v)),
@@ -284,6 +303,7 @@ fn ours(target: Target, value: Option<f64>) {
             Some(2.0) => Mode::Boost,
             _ => Mode::On,
         }),
+        Target::AntiLag2 => larp_gpu::antilag::set(value == Some(1.0)),
         Target::FrameWarp => larp_gpu::framewarp::set_mode(larp_gpu::framewarp::Mode::from_u8(
             value.unwrap_or(0.0) as u8,
         )),
@@ -299,6 +319,7 @@ fn ours(target: Target, value: Option<f64>) {
         Target::TextureDetail => larp_gpu::cardmem::ask_texture_drop(value.unwrap_or(0.0) as u32),
         Target::FirstPerson => crate::firstperson::set(value == Some(1.0)),
         Target::FirstPersonFov => FIRST_PERSON_FOV.store(value.unwrap_or(0.0) as u8, Ordering::Relaxed),
+        Target::Fov(view) => crate::fov::set(view, value.map(|v| v as f32)),
         // Read once, at the first translation; the aim vignette by `apps/larp` through
         // [`screen_effect_kept`].
         Target::ScreenEffect(effect) => {
@@ -317,8 +338,23 @@ fn ours(target: Target, value: Option<f64>) {
         Target::CrowdDensity => crate::population::set_crowd(value.map(|v| v as f32)),
         Target::TrafficDensity => crate::population::set_traffic(value.map(|v| v as f32)),
         Target::PanelScale => larp_gpu::overlay::ask_panel_scale((value.unwrap_or(1.0) * 100.0).round() as u32),
+        // Taken once, before the title runs (the menu changes them for the next start).
+        Target::TextureFiltering => larp_gpu::aniso::configure(value.map(|v| v as u32).filter(|&level| level >= 2)),
+        Target::KeptTextures => larp_gpu::mips::configure_kept(value.map(|mb| mb as u64)),
+        Target::AdaptiveStreaming => ADAPTIVE_STREAMING.store(value == Some(1.0), Ordering::Relaxed),
+        Target::WaterLightFix => larp_gpu::pipeline::skip_water_lights(value == Some(1.0)),
+        Target::EvenPacing => larp_gpu::frame::set_even_pacing(value == Some(1.0)),
         Target::Field { .. } | Target::OutputSize { .. } | Target::DrawScale => {}
     }
+}
+
+/// The settings file's choice of raising texture requests after slow frames
+/// (`adaptive_streaming`, or `LARP_ADAPTIVE_MIP_LIMITS`), for `apps/larp`'s
+/// hook before the title runs.
+static ADAPTIVE_STREAMING: AtomicBool = AtomicBool::new(false);
+
+pub fn adaptive_streaming() -> bool {
+    ADAPTIVE_STREAMING.load(Ordering::Relaxed)
 }
 
 /// How one of the layer's own options stands, where it can say: a line
@@ -326,6 +362,7 @@ fn ours(target: Target, value: Option<f64>) {
 fn ours_status(target: Target) -> String {
     match target {
         Target::Reflex => larp_gpu::reflex::status(),
+        Target::AntiLag2 => larp_gpu::antilag::status(),
         Target::FrameWarp => larp_gpu::framewarp::status(),
         Target::FrameGeneration => larp_gpu::dlssfg::status(),
         Target::Upscaler | Target::UpscalerScale => larp_gpu::dlss::status(),
@@ -339,9 +376,15 @@ fn ours_status(target: Target) -> String {
         Target::TrafficDensity => crate::population::traffic_status(),
         Target::FirstPerson
         | Target::FirstPersonFov
+        | Target::Fov(_)
         | Target::ScreenEffect(_)
         | Target::DrawScale
         | Target::PanelScale
+        | Target::TextureFiltering
+        | Target::EvenPacing
+        | Target::KeptTextures
+        | Target::AdaptiveStreaming
+        | Target::WaterLightFix
         | Target::Field { .. }
         | Target::OutputSize { .. } => String::new(),
     }
@@ -705,6 +748,7 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             )),
             Target::UpscalerScale
             | Target::Reflex
+            | Target::AntiLag2
             | Target::FrameWarp
             | Target::Upscaler
             | Target::Sharpening
@@ -715,13 +759,19 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::TextureDetail
             | Target::FirstPerson
             | Target::FirstPersonFov
+            | Target::Fov(_)
             | Target::ScreenEffect(_)
             | Target::DisplayMode
             | Target::Hdr
             | Target::DrawScale
             | Target::CrowdDensity
             | Target::TrafficDensity
-            | Target::PanelScale => None,
+            | Target::PanelScale
+            | Target::TextureFiltering
+            | Target::EvenPacing
+            | Target::KeptTextures
+            | Target::AdaptiveStreaming
+            | Target::WaterLightFix => None,
         }
     }
 }
@@ -743,6 +793,7 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             }
             Target::UpscalerScale
             | Target::Reflex
+            | Target::AntiLag2
             | Target::FrameWarp
             | Target::Upscaler
             | Target::Sharpening
@@ -753,13 +804,19 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::TextureDetail
             | Target::FirstPerson
             | Target::FirstPersonFov
+            | Target::Fov(_)
             | Target::ScreenEffect(_)
             | Target::DisplayMode
             | Target::Hdr
             | Target::DrawScale
             | Target::CrowdDensity
             | Target::TrafficDensity
-            | Target::PanelScale => {}
+            | Target::PanelScale
+            | Target::TextureFiltering
+            | Target::EvenPacing
+            | Target::KeptTextures
+            | Target::AdaptiveStreaming
+            | Target::WaterLightFix => {}
         }
     }
 }
@@ -1189,18 +1246,68 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_larpcity_settings_file_sets_our_options_and_saves_under_our_keys() {
+        let mut file = file::File::parse(
+            "[untested]\nobject_detail_distance = 1.5\ntexture_distance_high_mat = 1\nweapon_texture_limit = ultra\n",
+        );
+        let opts = options(Path::new("settings.ini"), &file);
+        let written = |key: &str| opts.iter().find(|o| o.def.key == key).unwrap().written();
+        assert_eq!(written("lod_scale"), Some(1.5));
+        assert_eq!(written("tex_lod_scale_mat_high"), Some(1.0));
+        assert_eq!(written("weapon_max_texture_quality"), Some(3.0));
+        // A change from the menu replaces the line, not adds a second one.
+        file.set("lod_scale", "2", larp_game::settings::Page::Untested);
+        assert_eq!(file.text(), "[untested]\nlod_scale = 2\ntex_lod_scale_mat_high = 1\nweapon_max_texture_quality = ultra\n");
+    }
+
+    #[test]
+    fn frame_rate_uses_the_effective_setting_and_keeps_the_title_default_separate() {
+        let file = file::File::parse("[picture]\nframe_rate = 30\nframe_rate = 40\nframe_rate = 250\n");
+        let mut opts = options(Path::new("settings.ini"), &file);
+        let rate = opts.iter_mut().find(|o| o.def.key == "frame_rate").unwrap();
+        rate.env = None;
+        assert_eq!(rate.written(), Some(40.0));
+        rate.env = Some(("60".to_owned(), 60.0));
+        assert_eq!(rate.written(), Some(60.0));
+        rate.env = Some(("40".to_owned(), 40.0));
+        rate.running = parse(rate.def, "30").unwrap();
+        assert_eq!(rate.written(), Some(40.0));
+        rate.env = None;
+        rate.title = Some(40.0);
+        rate.running = parse(rate.def, "default").unwrap();
+        assert_eq!(rate.written(), None);
+        assert_eq!(rate.title, Some(40.0));
+    }
+
+    #[test]
+    fn offline_screen_effects_use_the_runtime_file_and_override_precedence() {
+        let file = file::File::parse(
+            "[picture]\nvignette = on\nvignette = OFF\nvignette = typo\nheat_haze = off\nheat_haze = default\n",
+        );
+        let mut opts = options(Path::new("settings.ini"), &file);
+        let vignette = opts.iter_mut().find(|o| o.def.key == "vignette").unwrap();
+        vignette.env = None;
+        assert_eq!(vignette.written(), Some(0.0));
+        vignette.env = Some(("on".to_owned(), 1.0));
+        assert_eq!(vignette.written(), Some(1.0));
+        let haze = opts.iter_mut().find(|o| o.def.key == "heat_haze").unwrap();
+        haze.env = None;
+        assert_eq!(haze.written(), None);
+    }
+
+    #[test]
     fn panel_scale_env_takes_a_percent_or_a_factor_within_bounds() {
         let def = SETTINGS.iter().find(|d| d.target == Target::PanelScale).unwrap();
-        assert_eq!(parse(def, "50%"), None);
+        assert_eq!(parse(def, "40%"), None);
         assert_eq!(parse(def, "default"), Some(None));
         assert!(file::default_text().contains("panel_scale = default\n"));
         for (text, factor) in [
             ("120", 1.2), ("120%", 1.2), ("1.2", 1.2), (" 75 % ", 0.75),
-            ("0.75", 0.75), ("200", 2.0), ("2", 2.0), ("200%", 2.0),
+            ("0.75", 0.75), ("50", 0.5), ("0.5", 0.5), ("200", 2.0), ("2", 2.0), ("200%", 2.0),
         ] {
             assert_eq!(parse_panel_scale_env(text), Some(factor), "{text}");
         }
-        for text in ["50", "74.99%", "200.01", "0.5", "3", "1.2%", "big", "", "NaN", "inf"] {
+        for text in ["40", "49.99%", "200.01", "0.4", "3", "1.2%", "big", "", "NaN", "inf"] {
             assert_eq!(parse_panel_scale_env(text), None, "{text}");
         }
     }
@@ -1213,7 +1320,7 @@ mod tests {
         // Isolate the menu state and environment from concurrent settings tests.
         const CHILD: &str = "LARP_TEST_PANEL_SCALE";
         let Ok(case) = std::env::var(CHILD) else {
-            for value in ["50", "1.236"] {
+            for value in ["40", "1.236"] {
                 let output = std::process::Command::new(std::env::current_exe().unwrap())
                     .args(["--exact", std::thread::current().name().unwrap(), "--nocapture"])
                     .env(CHILD, value)
@@ -1238,19 +1345,14 @@ mod tests {
             assert!(input(action, true));
             input(0, false);
         };
-        let row = SETTINGS.iter()
-            .filter(|s| s.page == larp_game::settings::Page::Picture && !s.at_launch() && !s.ini_only())
-            .position(|s| s.target == Target::PanelScale)
-            .unwrap();
         press(TOGGLE);
-        for _ in 0..row {
-            press(DOWN);
-        }
-        if case == "50" {
+        press(NEXT_PAGE);
+        press(UP); // Wrap to the performance overlay size, the last row of HDR & FX.
+        if case == "40" {
             // An invalid override leaves the saved choice editable.
             assert_eq!(panel_scale(), 75);
             for (label, percent) in [
-                ("100%", 100), ("125%", 125), ("150%", 150), ("200%", 200), ("default", 100), ("75%", 75),
+                ("100%", 100), ("125%", 125), ("150%", 150), ("200%", 200), ("default", 100), ("50%", 50), ("75%", 75),
             ] {
                 press(CONFIRM);
                 press(RIGHT);
@@ -1289,6 +1391,16 @@ mod tests {
         for invalid in ["", "0", "69", "121", "90.5", "NaN", "inf"] {
             assert_eq!(parse(def, invalid), None);
         }
+    }
+
+    #[test]
+    fn antilag2_takes_its_two_values_by_text_or_number() {
+        let s = SETTINGS.iter().find(|s| s.key == "antilag2").expect("the anti-lag option");
+        assert_eq!(parse(s, "off"), Some(Some(0)));
+        assert_eq!(parse(s, "on"), Some(Some(1)));
+        assert_eq!(parse(s, "0"), Some(Some(0)));
+        assert_eq!(parse(s, "1"), Some(Some(1)));
+        assert_eq!(parse(s, "boost"), None);
     }
 
     #[test]
