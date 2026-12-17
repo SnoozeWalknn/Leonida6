@@ -99,6 +99,11 @@ fn clear_map_inputs() {
     *lock(&DRAG) = None;
 }
 
+/// Discard any gesture interrupted by focus loss or the F10 overlay.
+pub(super) fn cancel() {
+    lock(&UI).sync(UiMode::None);
+}
+
 /// Real host gamepad input arrived: yield the map cursor back to the controller
 /// immediately so a resting Windows cursor never blocks gamepad map navigation.
 pub(crate) fn on_pad_activity() {

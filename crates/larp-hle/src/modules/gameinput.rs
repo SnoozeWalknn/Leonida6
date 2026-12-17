@@ -468,33 +468,6 @@ fn menu_input(mut pad: PadState, mut keys: Vec<KeyState>) -> (PadState, Vec<KeyS
         crate::personal::on_menu_opened();
         (PadState::default(), Vec::new())
     } else {
-        let mut wpad = crate::personal::WheelPad {
-            buttons: pad.buttons,
-            left_x: pad.left_x,
-            left_y: pad.left_y,
-            right_x: pad.right_x,
-            right_y: pad.right_y,
-            left_trigger: pad.left_trigger,
-            right_trigger: pad.right_trigger,
-        };
-        let is_mnk = last_input() == Some(LastInput::KeyboardMouse);
-        let personal_taken = crate::personal::process_input(&mut wpad, &raw_vks, is_mnk);
-        pad.buttons = wpad.buttons;
-        pad.left_x = wpad.left_x;
-        pad.left_y = wpad.left_y;
-        pad.right_x = wpad.right_x;
-        pad.right_y = wpad.right_y;
-        pad.left_trigger = wpad.left_trigger;
-        pad.right_trigger = wpad.right_trigger;
-        if personal_taken {
-            keys.clear();
-        }
-        if !holding && !personal_taken {
-            if larp_gpu::framewarp::active() {
-                larp_gpu::framewarp::set_vehicle(!matches!(crate::vehicle::seat(), crate::vehicle::Seat::None));
-            }
-            larp_gpu::framewarp::record_stick(pad.right_x, pad.right_y);
-        }
         (pad, keys)
     }
 }
@@ -1688,12 +1661,12 @@ impl State {
         // track releases, but a menu click must not start the world while
         // the layer compiles pipelines, even on the last poll of the hold.
         let holding = larp_gpu::pipeline::holding_input();
-        let (pad, keys) = if holding { (PadState::default(), Vec::new()) } else { (pad, keys) };
+        let (pad, mut keys) = if holding { (PadState::default(), Vec::new()) } else { (pad, keys) };
         // The keyboard's and mouse's presses on the pad: from bindings.ini
         // when it is on (`mnk`), with a host pad or without; else the fixed
         // table's keys until a host pad has pressed something (with a pad
         // in the user's hands the keyboard is a keyboard).
-        let (typed, retain_taps) = match mnk::sample(&keys) {
+        let (typed, retain_taps) = match mnk::sample(&keys, &mut self.taps) {
             _ if holding => (PadState::default(), false),
             Some(sample) => (sample.pad, sample.retain_taps),
             None if HOST_PAD_USED.load(Ordering::Relaxed) => (PadState::default(), false),
@@ -1703,7 +1676,45 @@ impl State {
             note_input(LastInput::KeyboardMouse);
         }
         let typed = self.taps.poll(typed, retain_taps, now);
-        self.update(devices, PAD, Some(Value::Pad(with_keys(pad, &typed))), now, &mut events);
+        let mut merged = with_keys(pad, &typed);
+        // The Personal quick-select wheel sees the keyboard's and mouse's pad
+        // too (`Tab` = LB opens the wheel, `Q` = RB switches to PERSONAL, the
+        // mouse aims the stick), and its masking decides what the title gets.
+        let mut taken = false;
+        if !holding {
+            let raw_vks: Vec<u8> = keys.iter().map(|k| k.virtual_key).collect();
+            let is_mnk = last_input() == Some(LastInput::KeyboardMouse);
+            let mut wpad = crate::personal::WheelPad {
+                buttons: merged.buttons,
+                left_x: merged.left_x,
+                left_y: merged.left_y,
+                right_x: merged.right_x,
+                right_y: merged.right_y,
+                left_trigger: merged.left_trigger,
+                right_trigger: merged.right_trigger,
+            };
+            taken = crate::personal::process_input(&mut wpad, &raw_vks, is_mnk);
+            merged = PadState {
+                buttons: wpad.buttons,
+                left_x: wpad.left_x,
+                left_y: wpad.left_y,
+                right_x: wpad.right_x,
+                right_y: wpad.right_y,
+                left_trigger: wpad.left_trigger,
+                right_trigger: wpad.right_trigger,
+            };
+            if taken {
+                keys.clear();
+                self.taps.reset();
+            }
+        }
+        if !holding && !taken {
+            if larp_gpu::framewarp::active() {
+                larp_gpu::framewarp::set_vehicle(!matches!(crate::vehicle::seat(), crate::vehicle::Seat::None));
+            }
+            larp_gpu::framewarp::record_stick(merged.right_x, merged.right_y);
+        }
+        self.update(devices, PAD, Some(Value::Pad(merged)), now, &mut events);
         self.update(devices, KEYBOARD, Some(Value::Keys(keys)), now, &mut events);
         events
     }

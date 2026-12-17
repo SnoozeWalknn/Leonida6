@@ -21,6 +21,8 @@
 //!    - `SwitchShoulder` (`X`) -> `INPUT_SWITCH_SHOULDER`
 //!    - `Dive` (`Ctrl`) -> `INPUT_DIVE`
 //!    - `VehicleAim` (`Mouse2`) -> `INPUT_VEH_CAR_AIM`, `INPUT_VEH_BOAT_AIM`
+//!    - `Melee` (`R`) on foot -> `INPUT_MELEE_ATTACK_LIGHT`, `INPUT_MELEE_ATTACK`
+//!      (whichever pad button the active controller layout gives melee)
 //!
 //! Every mapping patch clones its own source set (and per-entry `states` array for
 //! `CLASS_PLAIN`) via the game's allocator (`0x4d9c140`) without mutating shared
@@ -108,7 +110,7 @@ const RIGHT_TRIGGER: u32 = 0x300c;
 const HASH_SCRIPT_LT: u32 = joaat("INPUT_SCRIPT_LT");
 const HASH_SCRIPT_RT: u32 = joaat("INPUT_SCRIPT_RT");
 
-/// Button copy sources (`0x1020..=0x1028`) and analog combo sources (`0x2200..=0x2208`).
+/// Button copy sources (`0x1020..=0x1029`) and analog combo sources (`0x2200..=0x2209`).
 /// Never overlaps `0x1040`/`0x1041` (cursor buttons).
 const BUTTON_SRC_BASE: u32 = 0x1020;
 const COMBO_SRC_BASE: u32 = 0x2200;
@@ -133,6 +135,8 @@ const HASH_SWITCH_SHOULDER: u32 = 0x827e_9ee8;
 const HASH_DIVE: u32 = 0x0605_2d11;
 const HASH_VEH_CAR_AIM: u32 = 0x6777_b840;
 const HASH_VEH_BOAT_AIM: u32 = 0x92f5_f01e;
+const HASH_MELEE_ATTACK_LIGHT: u32 = 0x215b_d5f2;
+const HASH_MELEE_ATTACK: u32 = 0xb2f3_77e8;
 
 // The radio station list also suppresses normal camera look.
 const RADIO_STICK_HASH: u32 = 0x69cf_4b1f;
@@ -291,10 +295,11 @@ const SLOT_QUICK_THROW: usize = 5;
 const SLOT_SWITCH_SHOULDER: usize = 6;
 const SLOT_DIVE: usize = 7;
 const SLOT_VEHICLE_AIM: usize = 8;
-const SLOT_COUNT: usize = 9;
+const SLOT_MELEE: usize = 9;
+const SLOT_COUNT: usize = 10;
 
 /// Existing-mapping actions to patch: `(control_hash, slot, label)`.
-const PATCH_TARGETS: [(u32, usize, &str); 9] = [
+const PATCH_TARGETS: [(u32, usize, &str); 11] = [
     (HASH_HUD_QUICK_SELECT_NEXT_ITEM, SLOT_WHEEL_NEXT_HUD, "INPUT_HUD_QUICK_SELECT_NEXT_ITEM"),
     (HASH_HUD_QUICK_SELECT_PREV_ITEM, SLOT_WHEEL_PREV_HUD, "INPUT_HUD_QUICK_SELECT_PREV_ITEM"),
     (HASH_VEH_HEADLIGHT_NEXT, SLOT_HEADLIGHTS, "INPUT_VEH_HEADLIGHT_NEXT"),
@@ -304,6 +309,8 @@ const PATCH_TARGETS: [(u32, usize, &str); 9] = [
     (HASH_SWITCH_SHOULDER, SLOT_SWITCH_SHOULDER, "INPUT_SWITCH_SHOULDER"),
     (HASH_DIVE, SLOT_DIVE, "INPUT_DIVE"),
     (HASH_VEH_CAR_AIM, SLOT_VEHICLE_AIM, "INPUT_VEH_CAR_AIM"),
+    (HASH_MELEE_ATTACK_LIGHT, SLOT_MELEE, "INPUT_MELEE_ATTACK_LIGHT"),
+    (HASH_MELEE_ATTACK, SLOT_MELEE, "INPUT_MELEE_ATTACK"),
 ];
 
 /// Boat aim shares `SLOT_VEHICLE_AIM` with car aim.
@@ -497,6 +504,7 @@ pub(crate) fn clear_wheel() {
 
 static BASE: AtomicUsize = AtomicUsize::new(0);
 static KBM_SUBSCRIBED: AtomicBool = AtomicBool::new(false);
+static TRIGGER_CONTEXT: AtomicU8 = AtomicU8::new(TriggerContext::Idle as u8);
 static SCRIPT_TRIGGERS: AtomicBool = AtomicBool::new(false);
 static STICK_CONTEXT: AtomicU8 = AtomicU8::new(StickContext::Idle as u8);
 static FRAME_COUNT: AtomicU64 = AtomicU64::new(0);
@@ -1762,6 +1770,11 @@ unsafe fn feed_slots(base: usize, cfg: mnk::NativeActionSettings, in_world: bool
         in_world && vk_down(cfg.switch_shoulder),     // SLOT_SWITCH_SHOULDER
         in_world && vk_down(cfg.dive),                // SLOT_DIVE
         vehicle_aim,                                 // SLOT_VEHICLE_AIM
+        in_world
+            && !vehicle_seated
+            && !radial
+            && !unlocked
+            && (vk_down(cfg.melee) || (cfg.lmb_melee && vk_down(1))), // SLOT_MELEE
     ];
 
     // SAFETY: verified `KBM_SET_SOURCE` prologue and `KBM_DEVICE` address.
@@ -1867,6 +1880,8 @@ mod tests {
         assert_eq!(joaat("INPUT_DIVE"), HASH_DIVE);
         assert_eq!(joaat("INPUT_VEH_CAR_AIM"), HASH_VEH_CAR_AIM);
         assert_eq!(joaat("INPUT_VEH_BOAT_AIM"), HASH_VEH_BOAT_AIM);
+        assert_eq!(joaat("INPUT_MELEE_ATTACK_LIGHT"), HASH_MELEE_ATTACK_LIGHT);
+        assert_eq!(joaat("INPUT_MELEE_ATTACK"), HASH_MELEE_ATTACK);
         assert!(MINIGAME_RIGHT_STICK_HASHES.contains(&0xbd20_44f6)); // INPUT_LOCKPICK_RIGHT_LR
         assert!(MINIGAME_RIGHT_STICK_HASHES.contains(&0x1aaa_e62a)); // INPUT_LOCKPICK_RIGHT_UD
         assert!(MINIGAME_RIGHT_STICK_HASHES.contains(&0x4fd4_e558)); // INPUT_MINIGAME_FISHING_RIGHT_AXIS_X
@@ -2144,5 +2159,23 @@ mod tests {
         }
         assert_eq!(StickContext::resolve(Minigame as u8, || unreachable!()), Minigame);
         assert_eq!(StickContext::resolve(Idle as u8, || unreachable!()), Idle);
+    }
+}
+
+/// Whether a trigger minigame is on (partial pressure and literal routing).
+/// This build does not scan for minigames, so it stays `Idle`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum TriggerContext {
+    Idle,
+    Digital,
+    Drill,
+}
+
+pub(crate) fn trigger_context() -> TriggerContext {
+    match TRIGGER_CONTEXT.load(Ordering::Acquire) {
+        c if c == TriggerContext::Digital as u8 => TriggerContext::Digital,
+        c if c == TriggerContext::Drill as u8 => TriggerContext::Drill,
+        _ => TriggerContext::Idle,
     }
 }

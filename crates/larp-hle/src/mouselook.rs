@@ -144,6 +144,8 @@ impl LookMotion {
 static BASE: AtomicUsize = AtomicUsize::new(0);
 static AFTER: AtomicUsize = AtomicUsize::new(0);
 static SENS_BITS: AtomicU32 = AtomicU32::new(0);
+static ADS_BITS: AtomicU32 = AtomicU32::new(0);
+static ADS_ACTIVE: AtomicBool = AtomicBool::new(false);
 static INVERT_Y: AtomicBool = AtomicBool::new(false);
 static CAPTURED: AtomicBool = AtomicBool::new(false);
 static RIGHT_STICK_OVERRIDE: AtomicBool = AtomicBool::new(false);
@@ -303,7 +305,7 @@ unsafe extern "C" fn look_returned(_rax: u64, slot: *mut u64) {
         return;
     }
 
-    let sens = f32::from_bits(SENS_BITS.load(Ordering::Relaxed));
+    let sens = effective_sensitivity();
     // SAFETY: these are the two look scales in the live LookInputBlock.
     let zoom = |at: usize| {
         let z = unsafe { (block as *const u8).add(at).cast::<f32>().read_unaligned() };
@@ -475,6 +477,24 @@ pub(crate) fn set_sensitivity(rad: f32) -> f32 {
     let clamped = if rad.is_finite() { rad } else { DEFAULT_SENS }.clamp(0.00005, 0.05);
     SENS_BITS.store(clamped.to_bits(), Ordering::Relaxed);
     clamped
+}
+
+/// Applies the `AdsSensitivity` multiplier (0.1..=2.0) while aiming down sights.
+pub(crate) fn set_ads_multiplier(active: bool, multiplier: f32) {
+    let mult = if multiplier.is_finite() { multiplier } else { 1.0 }.clamp(0.1, 2.0);
+    ADS_BITS.store(mult.to_bits(), Ordering::Relaxed);
+    ADS_ACTIVE.store(active, Ordering::Relaxed);
+}
+
+fn effective_sensitivity() -> f32 {
+    let base = f32::from_bits(SENS_BITS.load(Ordering::Relaxed));
+    let ads = if ADS_ACTIVE.load(Ordering::Relaxed) {
+        let bits = ADS_BITS.load(Ordering::Relaxed);
+        if bits == 0 { 1.0 } else { f32::from_bits(bits) }
+    } else {
+        1.0
+    };
+    base * ads
 }
 
 /// Updates live vertical look inversion (`InvertY`).
@@ -2047,5 +2067,19 @@ mod tests {
         assert!(!lock.record(10_000, 42, true));
         assert!(!lock.record(56_000, 42, true));
         assert!(lock.record(106_000, 42, true));
+    }
+
+    #[test]
+    fn ads_multiplier_scales_effective_sensitivity() {
+        let saved = super::sensitivity();
+        super::set_sensitivity(0.002);
+        super::set_ads_multiplier(true, 0.5);
+        assert!((super::effective_sensitivity() - 0.001).abs() < 1e-7);
+        super::set_ads_multiplier(false, 0.5);
+        assert!((super::effective_sensitivity() - 0.002).abs() < 1e-7);
+        super::set_ads_multiplier(true, 10.0);
+        assert!((super::effective_sensitivity() - 0.004).abs() < 1e-7);
+        super::set_sensitivity(saved);
+        super::set_ads_multiplier(false, 1.0);
     }
 }
