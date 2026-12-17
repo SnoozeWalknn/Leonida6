@@ -1830,7 +1830,11 @@ unsafe fn feed_slots(base: usize, cfg: mnk::NativeActionSettings, in_world: bool
         in_world && vk_down(cfg.switch_shoulder),     // SLOT_SWITCH_SHOULDER
         in_world && vk_down(cfg.dive),                // SLOT_DIVE
         vehicle_aim,                                 // SLOT_VEHICLE_AIM
-        in_world && !vehicle_seated && !radial && !unlocked && vk_down(cfg.melee), // SLOT_MELEE
+        in_world
+            && !vehicle_seated
+            && !radial
+            && !unlocked
+            && (vk_down(cfg.melee) || (cfg.lmb_melee && vk_down(1))), // SLOT_MELEE
     ];
 
     // SAFETY: verified `KBM_SET_SOURCE` prologue and `KBM_DEVICE` address.
