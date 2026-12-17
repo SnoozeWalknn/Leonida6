@@ -507,7 +507,16 @@ export const postfxFields: string[] = [
 ]
 
 /** World detail & population: lower to cut CPU load in the city (applied live). */
-export const worldFields: string[] = ['texture_detail', 'draw_scale', 'crowd_density', 'traffic_density']
+export const worldFields: string[] = [
+  'texture_detail',
+  'texture_filtering',
+  'kept_textures',
+  'adaptive_streaming',
+  'water_light_fix',
+  'draw_scale',
+  'crowd_density',
+  'traffic_density',
+]
 
 /** Dedicated Upscaling & Frame Gen tab fields. */
 export const upscalingTabFields: string[] = [
@@ -521,6 +530,8 @@ export const upscalingTabFields: string[] = [
   'frame_generator',
   'useMfgUnlocker',
   'reflex',
+  'antilag2',
+  'frame_pacing',
   'frame_warp',
   'frame_warp_reach',
 ]
