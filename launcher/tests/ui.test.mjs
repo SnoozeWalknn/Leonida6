@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
 import {
-  fovSlider, fovSetting, graphicsTabFields, automaticSwitchOptions, isBinarySwitchDef, launchFields, pathsReady,
+  fovSlider, fovSetting, postfxFields, graphicsTabFields, hdrSliderFields, automaticSwitchOptions, isBinarySwitchDef, launchFields, pathsReady,
   segmentedTitleControls, titleSwitchOff,
 } from '../src/controls.ts'
 import { setLanguage, t } from '../src/i18n.ts'
@@ -111,7 +112,7 @@ test('Arabic labels, keybind and console data bindings survive shared rendering'
 
 test('first-person FOV includes default and every angle in both slider directions', () => {
   const choices = Array.from({ length: 51 }, (_, i) => String(i + 70))
-  assert.equal(graphicsTabFields[graphicsTabFields.indexOf('first_person') + 1], 'first_person_fov')
+  assert.equal(postfxFields[postfxFields.indexOf('first_person') + 1], 'first_person_fov')
   for (const [position, value] of ['default', ...choices].entries()) {
     const slider = fovSlider(choices, value, 'Default')
     assert.equal(slider.index, position)
@@ -122,3 +123,4 @@ test('first-person FOV includes default and every angle in both slider direction
   assert.equal(fovSlider(choices, 'invalid', 'Default').index, 0)
   assert.equal(fovSetting(choices, 52), 'default')
 })
+

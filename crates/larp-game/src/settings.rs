@@ -320,6 +320,12 @@ pub struct Setting {
 }
 
 impl Setting {
+    /// The launcher calls the profile-dependent upscaler default Auto.
+    pub fn is_default_value(&self, value: &str) -> bool {
+        value.eq_ignore_ascii_case("default")
+            || (self.target == Target::UpscalerScale && value.eq_ignore_ascii_case("auto"))
+    }
+
     /// Parsed and preserved in settings.ini, never listed by either settings UI.
     pub const fn ini_only(&self) -> bool {
         matches!(self.target, Target::FrameWarp)

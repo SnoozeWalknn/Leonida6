@@ -443,32 +443,8 @@ fn save_choice(
 /// Reads the settings file at `path`, writing it with its defaults first
 /// if there is none, and says in the log what it changes. Call before the
 /// title runs.
-pub fn load(path: PathBuf) {
-    let text = match read_settings(&path) {
-        Ok(Some(text)) => text,
-        Ok(None) => {
-            let text = file::default_text();
-            match save(&path, None, &text) {
-                Ok(()) => println!(
-                    "settings       {} written with its defaults",
-                    path.display()
-                ),
-                Err(e) => tracing::warn!(
-                    "settings: {} not written ({e}), the defaults are used",
-                    path.display()
-                ),
-            }
-            text
-        }
-        Err(e) => {
-            tracing::warn!(
-                "settings: {} not read ({e}), the defaults are used",
-                path.display()
-            );
-            String::new()
-        }
-    };
-    let file = file::File::parse(&text);
+/// The options as `file` and the environment set them (`path` names the file in warnings).
+fn options(path: &Path, file: &file::File) -> Vec<Opt> {
     let mut opts: Vec<Opt> = SETTINGS
         .iter()
         .map(|def| Opt {
@@ -521,6 +497,39 @@ pub fn load(path: PathBuf) {
             ),
         }
     }
+    for o in &mut opts {
+        o.running = o.wanted;
+    }
+    opts
+}
+
+pub fn load(path: PathBuf) {
+    let text = match read_settings(&path) {
+        Ok(Some(text)) => text,
+        Ok(None) => {
+            let text = file::default_text();
+            match save(&path, None, &text) {
+                Ok(()) => println!(
+                    "settings       {} written with its defaults",
+                    path.display()
+                ),
+                Err(e) => tracing::warn!(
+                    "settings: {} not written ({e}), the defaults are used",
+                    path.display()
+                ),
+            }
+            text
+        }
+        Err(e) => {
+            tracing::warn!(
+                "settings: {} not read ({e}), the defaults are used",
+                path.display()
+            );
+            String::new()
+        }
+    };
+    let file = file::File::parse(&text);
+    let mut opts = options(&path, &file);
     for o in &mut opts {
         o.running = o.wanted;
         ours(o.def.target, o.written());
