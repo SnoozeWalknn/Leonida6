@@ -362,7 +362,7 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
         let moved: Vec<(usize, u32, u32)> = (0..7)
             .filter(|&i| !named[i].is_null() && host[i].is_some() && crate::resource::host_side(named[i]).is_some())
             .filter(|&i| title.resources[i].state & needs(i) == 0)
-            .map(|i| (i, ffx::legacy_state(title.resources[i].state), ffx::legacy_state(needs(i))))
+            .map(|i| (i, legacy_state(title.resources[i].state), legacy_state(needs(i))))
             .collect();
         for &(i, from, to) in &moved {
             crate::barriers::title_transition(list, named[i] as usize, u32::MAX, from, to);

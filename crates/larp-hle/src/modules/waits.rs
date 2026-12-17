@@ -8,6 +8,16 @@
 //! (ported from VGLALALA/leonida6-rdna #79).
 #![allow(non_snake_case)]
 
+use std::hint::spin_loop;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
+use windows_sys::Win32::Foundation::{HANDLE, WAIT_TIMEOUT};
+use windows_sys::Win32::System::Threading::{
+    WaitForSingleObject as host_wait_for_single_object,
+    WaitForSingleObjectEx as host_wait_for_single_object_ex,
+};
+
 use crate::{HleModule, hle_export, runtime};
 
 /// `Sleep(ms)`: the return address is the place, and it is on the stack
@@ -127,6 +137,11 @@ extern "system" fn WaitForSingleObjectEx(handle: HANDLE, timeout_ms: u32, alerta
 }
 
 pub(crate) fn module() -> HleModule {
+    let mut exports = vec![hle_export!(Sleep)];
+    if wait_spin_us() != 0 {
+        exports.push(hle_export!(WaitForSingleObject));
+        exports.push(hle_export!(WaitForSingleObjectEx));
+    }
     HleModule {
         name: "waits",
         dlls: &["kernel32.dll", "kernelbase.dll", "api-ms-win-core-synch-*"],
