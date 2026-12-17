@@ -401,6 +401,10 @@ pub(crate) struct NativeActionSettings {
     pub dive: u8,
     pub vehicle_aim: u8,
     pub melee: u8,
+    /// Native melee block / counter on foot (`INPUT_MELEE_BLOCK`, `INPUT_MELEE_COUNTER`).
+    pub block: u8,
+    /// Native vehicle melee (`INPUT_VEHICLE_MELEE`): car door swing / bike kick.
+    pub vehicle_melee: u8,
     /// Left mouse button also triggers the native melee attack while on foot.
     pub lmb_melee: bool,
 }
@@ -418,6 +422,8 @@ impl Default for NativeActionSettings {
             dive: 0x11, // Ctrl
             vehicle_aim: 2, // Mouse2
             melee: b'R',
+            block: b'B',
+            vehicle_melee: b'T',
             lmb_melee: false,
         }
     }
@@ -469,6 +475,8 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
     ControlMeta { key: "Dive", aliases: &["dive"], label: "Swim Dive (Native)", about: "Native PC underwater dive key while swimming (requires NativeActions=1).", default_text: "Ctrl" },
     ControlMeta { key: "VehicleAim", aliases: &["vehicle_aim"], label: "Vehicle Drive-By Aim", about: "Native PC car/boat drive-by aim without braking or opening Weapon Wheel (requires NativeActions=1).", default_text: "Mouse2" },
     ControlMeta { key: "Melee", aliases: &["melee"], label: "Melee Attack (Native)", about: "Native light melee attack (punch, kick or weapon strike) on foot, whatever the controller layout (requires NativeActions=1).", default_text: "R" },
+    ControlMeta { key: "Block", aliases: &["block"], label: "Melee Block / Counter (Native)", about: "Hold to raise your guard and counter a hit while unarmed on foot (INPUT_MELEE_BLOCK / INPUT_MELEE_COUNTER; requires NativeActions=1).", default_text: "B" },
+    ControlMeta { key: "VehicleMelee", aliases: &["vehicle_melee"], label: "Vehicle Melee / Door Swing (Native)", about: "In a vehicle, swing the car door open or kick from a bike to hit someone (INPUT_VEHICLE_MELEE; requires NativeActions=1).", default_text: "T" },
     ControlMeta { key: "RightStickMouse", aliases: &["right_stick_mouse"], label: "Mouse -> Right Stick", about: "Hold under NativeAim=1 for a steady 360-degree Right Stick with mouse (hotwiring/lockpicking/fishing).", default_text: "Alt" },
     ControlMeta { key: "LookUp", aliases: &[], label: "Right Stick Up (Minigame)", about: "Keyboard Right Stick up fallback. Hold the mouse right-stick modifier (default Alt) for full WASD in vehicles.", default_text: "I" },
     ControlMeta { key: "LookDown", aliases: &[], label: "Right Stick Down (Minigame)", about: "Keyboard Right Stick down fallback (hotwiring/lockpicking).", default_text: "K" },
@@ -513,6 +521,8 @@ SwitchShoulder = X
 Dive = Ctrl
 VehicleAim = Mouse2
 Melee = R
+Block = B
+VehicleMelee = T
 Horn = N
 Handbrake = Space
 AircraftYawLeft = Q
@@ -793,6 +803,8 @@ impl FlightControls {
         cfg.switch_shoulder = self.remaining(cfg.switch_shoulder);
         cfg.dive = self.remaining(cfg.dive);
         cfg.melee = self.remaining(cfg.melee);
+        cfg.block = self.remaining(cfg.block);
+        cfg.vehicle_melee = self.remaining(cfg.vehicle_melee);
         cfg.reserve_wheel_up = self.remaining(WHEEL_UP) == 0;
         cfg.reserve_wheel_down = self.remaining(WHEEL_DOWN) == 0;
         cfg
@@ -1064,7 +1076,7 @@ impl Bindings {
             b.right_stick_mouse, b.radio_wheel, b.walk, b.left_stick_drag,
             b.native_actions.headlights, b.native_actions.quick_throw,
             b.native_actions.switch_shoulder, b.native_actions.dive, b.native_actions.vehicle_aim,
-            b.native_actions.melee,
+            b.native_actions.melee, b.native_actions.block, b.native_actions.vehicle_melee,
         ];
         fn unique(keys: impl Iterator<Item = u8>) -> impl Iterator<Item = u8> {
             let mut seen = [false; 256];
@@ -1274,8 +1286,16 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool, bool), String> {
             b.native_actions.vehicle_aim = single()?;
             continue;
         }
-        if out.eq_ignore_ascii_case("Melee") {
+        if out.eq_ignore_ascii_case("Melee") || out.eq_ignore_ascii_case("melee") {
             b.native_actions.melee = single()?;
+            continue;
+        }
+        if out.eq_ignore_ascii_case("Block") || out.eq_ignore_ascii_case("block") {
+            b.native_actions.block = single()?;
+            continue;
+        }
+        if out.eq_ignore_ascii_case("VehicleMelee") || out.eq_ignore_ascii_case("vehicle_melee") {
+            b.native_actions.vehicle_melee = single()?;
             continue;
         }
         if out.eq_ignore_ascii_case("Focus") {
@@ -1456,6 +1476,7 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool, bool), String> {
                 b.handbrake, b.aircraft_yaw_left, b.aircraft_yaw_right, b.aircraft_gear, b.right_stick_mouse,
                 b.native_actions.headlights, b.native_actions.quick_throw, b.native_actions.switch_shoulder,
                 b.native_actions.dive, b.native_actions.vehicle_aim, b.native_actions.melee,
+                b.native_actions.block, b.native_actions.vehicle_melee,
             ].contains(&key)
     };
     // Older files do not declare Horn. Never take N from another action
@@ -2113,6 +2134,12 @@ pub(crate) fn format_binding(control_key: &str) -> String {
     }
     if control_key.eq_ignore_ascii_case("Melee") {
         return fmt_one(b.native_actions.melee);
+    }
+    if control_key.eq_ignore_ascii_case("Block") {
+        return fmt_one(b.native_actions.block);
+    }
+    if control_key.eq_ignore_ascii_case("VehicleMelee") {
+        return fmt_one(b.native_actions.vehicle_melee);
     }
     if control_key.eq_ignore_ascii_case("RightStickMouse") {
         return fmt_one(b.right_stick_mouse);
@@ -5723,6 +5750,18 @@ mod tests {
         let stock = stock_bindings();
         assert_eq!((stock.radio_wheel, stock.walk, stock.left_stick_drag), (b'Q', b'G', 5));
         assert_eq!(stock.right_stick_drag, vec![b'R', 6]);
+        assert_eq!((stock.native_actions.block, stock.native_actions.vehicle_melee), (b'B', b'T'));
+    }
+
+    #[test]
+    fn block_and_vehicle_melee_bindings_parse_and_format() {
+        let b = parse(&format!("{DEFAULT_BINDINGS_INI}\nBlock = V\nVehicleMelee = Mouse4\n")).unwrap();
+        assert_eq!(b.native_actions.block, b'V');
+        assert_eq!(b.native_actions.vehicle_melee, 5);
+        let defaults = parse(DEFAULT_BINDINGS_INI).unwrap();
+        assert_eq!((defaults.native_actions.block, defaults.native_actions.vehicle_melee), (b'B', b'T'));
+        assert_eq!(format_binding("Block"), "B");
+        assert_eq!(format_binding("VehicleMelee"), "T");
     }
 
     #[test]

@@ -38,6 +38,8 @@ pub const ACTION_KEYS: &[&str] = &[
     "Dive",
     "VehicleAim",
     "Melee",
+    "Block",
+    "VehicleMelee",
     "Horn",
     "Handbrake",
     "AircraftYawLeft",
@@ -61,6 +63,8 @@ pub const SINGLE_KEY_ACTIONS: &[&str] = &[
     "Dive",
     "VehicleAim",
     "Melee",
+    "Block",
+    "VehicleMelee",
     "Horn",
     "Handbrake",
     "AircraftYawLeft",
@@ -78,6 +82,8 @@ const BACKFILL_ACTIONS: &[&str] = &[
     "Dive",
     "VehicleAim",
     "Melee",
+    "Block",
+    "VehicleMelee",
     "Horn",
     "Handbrake",
     "AircraftYawLeft",
@@ -159,6 +165,8 @@ impl Default for Bindings {
             // R is also B (reload, and melee on the Classic layout). The game
             // picks the on-foot action by context.
             ("Melee", &["R"][..]),
+            ("Block", &["B"][..]),
+            ("VehicleMelee", &["T"][..]),
             ("Horn", &["N"][..]),
             ("Handbrake", &["Space"][..]),
             ("AircraftYawLeft", &["Q"][..]),
@@ -762,6 +770,8 @@ pub fn format_ini(b: &Bindings) -> String {
         "Dive",
         "VehicleAim",
         "Melee",
+        "Block",
+        "VehicleMelee",
         "Horn",
         "Handbrake",
         "AircraftYawLeft",
@@ -1088,7 +1098,7 @@ mod tests {
         let def = Bindings::default();
         assert_eq!(def.keys["Melee"], ["R"]);
         let text = format_ini(&def);
-        assert!(text.contains("\nVehicleAim = Mouse2\nMelee = R\nHorn = N\nHandbrake = Space\n"), "{text}");
+        assert!(text.contains("\nVehicleAim = Mouse2\nMelee = R\nBlock = B\nVehicleMelee = T\nHorn = N\nHandbrake = Space\n"), "{text}");
         assert_eq!(parse("B = R, Backspace").unwrap().keys["Melee"], ["R"]);
         assert_eq!(parse("melee = F\nMelee = G").unwrap().keys["Melee"], ["G"]);
         assert!(parse("B = R\nMelee = none").unwrap().keys["Melee"].is_empty());

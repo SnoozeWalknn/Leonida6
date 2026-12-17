@@ -23,6 +23,8 @@
 //!    - `VehicleAim` (`Mouse2`) -> `INPUT_VEH_CAR_AIM`, `INPUT_VEH_BOAT_AIM`
 //!    - `Melee` (`R`) on foot -> `INPUT_MELEE_ATTACK_LIGHT`, `INPUT_MELEE_ATTACK`
 //!      (whichever pad button the active controller layout gives melee)
+//!    - `Block` (`B`) on foot -> `INPUT_MELEE_BLOCK`, `INPUT_MELEE_COUNTER`
+//!    - `VehicleMelee` (`T`) in a vehicle -> `INPUT_VEHICLE_MELEE` (car door swing / bike kick)
 //!
 //! Every mapping patch clones its own source set (and per-entry `states` array for
 //! `CLASS_PLAIN`) via the game's allocator (`0x4d9c140`) without mutating shared
@@ -139,6 +141,9 @@ const HASH_VEH_CAR_AIM: u32 = 0x6777_b840;
 const HASH_VEH_BOAT_AIM: u32 = 0x92f5_f01e;
 const HASH_MELEE_ATTACK_LIGHT: u32 = 0x215b_d5f2;
 const HASH_MELEE_ATTACK: u32 = 0xb2f3_77e8;
+const HASH_MELEE_BLOCK: u32 = 0xb5ee_efb7;
+const HASH_MELEE_COUNTER: u32 = 0xef3a_81b7;
+const HASH_VEHICLE_MELEE: u32 = 0x3e99_917e;
 
 // The radio station list also suppresses normal camera look.
 const RADIO_STICK_HASH: u32 = 0x69cf_4b1f;
@@ -298,10 +303,12 @@ const SLOT_SWITCH_SHOULDER: usize = 6;
 const SLOT_DIVE: usize = 7;
 const SLOT_VEHICLE_AIM: usize = 8;
 const SLOT_MELEE: usize = 9;
-const SLOT_COUNT: usize = 10;
+const SLOT_BLOCK: usize = 10;
+const SLOT_VEHICLE_MELEE: usize = 11;
+const SLOT_COUNT: usize = 12;
 
 /// Existing-mapping actions to patch: `(control_hash, slot, label)`.
-const PATCH_TARGETS: [(u32, usize, &str); 11] = [
+const PATCH_TARGETS: [(u32, usize, &str); 14] = [
     (HASH_HUD_QUICK_SELECT_NEXT_ITEM, SLOT_WHEEL_NEXT_HUD, "INPUT_HUD_QUICK_SELECT_NEXT_ITEM"),
     (HASH_HUD_QUICK_SELECT_PREV_ITEM, SLOT_WHEEL_PREV_HUD, "INPUT_HUD_QUICK_SELECT_PREV_ITEM"),
     (HASH_VEH_HEADLIGHT_NEXT, SLOT_HEADLIGHTS, "INPUT_VEH_HEADLIGHT_NEXT"),
@@ -313,6 +320,9 @@ const PATCH_TARGETS: [(u32, usize, &str); 11] = [
     (HASH_VEH_CAR_AIM, SLOT_VEHICLE_AIM, "INPUT_VEH_CAR_AIM"),
     (HASH_MELEE_ATTACK_LIGHT, SLOT_MELEE, "INPUT_MELEE_ATTACK_LIGHT"),
     (HASH_MELEE_ATTACK, SLOT_MELEE, "INPUT_MELEE_ATTACK"),
+    (HASH_MELEE_BLOCK, SLOT_BLOCK, "INPUT_MELEE_BLOCK"),
+    (HASH_MELEE_COUNTER, SLOT_BLOCK, "INPUT_MELEE_COUNTER"),
+    (HASH_VEHICLE_MELEE, SLOT_VEHICLE_MELEE, "INPUT_VEHICLE_MELEE"),
 ];
 
 /// Boat aim shares `SLOT_VEHICLE_AIM` with car aim.
@@ -1835,6 +1845,8 @@ unsafe fn feed_slots(base: usize, cfg: mnk::NativeActionSettings, in_world: bool
             && !radial
             && !unlocked
             && (vk_down(cfg.melee) || (cfg.lmb_melee && vk_down(1))), // SLOT_MELEE
+        in_world && !vehicle_seated && !radial && !unlocked && vk_down(cfg.block), // SLOT_BLOCK
+        in_world && vehicle_seated && !radial && !unlocked && vk_down(cfg.vehicle_melee), // SLOT_VEHICLE_MELEE
     ];
 
     // SAFETY: verified `KBM_SET_SOURCE` prologue and `KBM_DEVICE` address.
