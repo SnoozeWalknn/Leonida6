@@ -466,6 +466,10 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
     ControlMeta { key: "LookDown", aliases: &[], label: "Right Stick Down (Minigame)", about: "Keyboard Right Stick down fallback (hotwiring/lockpicking).", default_text: "K" },
     ControlMeta { key: "LookLeft", aliases: &[], label: "Right Stick Left (Minigame)", about: "Keyboard Right Stick left fallback (hotwiring/lockpicking).", default_text: "J" },
     ControlMeta { key: "LookRight", aliases: &[], label: "Right Stick Right (Minigame)", about: "Keyboard Right Stick right fallback (hotwiring/lockpicking).", default_text: "L" },
+    ControlMeta { key: "RadioWheel", aliases: &["radio_wheel"], label: "Radio Wheel / Vehicle Menu", about: "While driving, hold to open the radio wheel / vehicle menu (D-pad Left). On foot the key keeps its normal action. Default Q.", default_text: "Q" },
+    ControlMeta { key: "Walk", aliases: &["walk"], label: "Walk Slowly (On Foot)", about: "Hold on foot to shorten the left stick and walk. WalkScale sets the speed (default 0.4).", default_text: "G" },
+    ControlMeta { key: "LeftStickDrag", aliases: &["left_stick_drag"], label: "Left Stick Drag (Puzzles)", about: "Hold and move the mouse to steer the left stick in slide/drag/turn puzzles. The camera pauses while held.", default_text: "Mouse4" },
+    ControlMeta { key: "RightStickDrag", aliases: &["right_stick_drag"], label: "Right Stick Drag (Puzzles)", about: "Hold and move the mouse to steer the right stick in slide/drag/turn/dial puzzles. StickDragRange is the mouse distance for full stick (default 400).", default_text: "R, Mouse5" },
 ];
 
 // Native look's default when a live edit removes AimSensitivity.
@@ -502,6 +506,10 @@ AircraftPitchBack = Ctrl
 AircraftGear = G
 Focus = CapsLock, Mouse4
 RightStickMouse = Alt
+RadioWheel = Q
+Walk = G
+LeftStickDrag = Mouse4
+RightStickDrag = R, Mouse5
 MoveUp = W
 MoveDown = S
 MoveLeft = A
@@ -602,6 +610,15 @@ struct Bindings {
     /// Modifier held under `NativeAim = 1` to steer the analog Right Stick with the mouse
     /// (carjacking / lockpicking / fishing; default Alt).
     right_stick_mouse: u8,
+    /// Radio wheel / vehicle menu key while driving (D-pad Left; default Q).
+    radio_wheel: u8,
+    /// Hold on foot to walk slowly (`walk_scale` of the left stick; default G).
+    walk: u8,
+    walk_scale: f32,
+    /// Puzzle drag keys: mouse movement steers the left/right stick while held.
+    left_stick_drag: u8,
+    right_stick_drag: Vec<u8>,
+    stick_drag_range: f32,
     /// LT/RT holds and their top-row decrease/increase keys. Zero means unavailable.
     light_triggers: [u8; 2],
     trigger_trim: [[u8; 2]; 2],
@@ -926,7 +943,8 @@ impl Bindings {
     fn same_keys(&self, stock: &Self) -> bool {
         let single = |b: &Self| [
             b.horn, b.handbrake, b.aircraft_yaw_left, b.aircraft_yaw_right, b.aircraft_gear,
-            b.right_stick_mouse, b.native_actions.headlights, b.native_actions.quick_throw,
+            b.right_stick_mouse, b.radio_wheel, b.walk, b.left_stick_drag,
+            b.native_actions.headlights, b.native_actions.quick_throw,
             b.native_actions.switch_shoulder, b.native_actions.dive, b.native_actions.vehicle_aim,
             b.native_actions.melee,
         ];
@@ -990,6 +1008,12 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool, bool), String> {
         aircraft_gear: b'G',
         flight: FlightControls::default(),
         right_stick_mouse: 0x12,
+        radio_wheel: b'Q',
+        walk: b'G',
+        walk_scale: 0.4,
+        left_stick_drag: 5,
+        right_stick_drag: vec![b'R', 6],
+        stick_drag_range: 400.0,
         light_triggers: [0; 2],
         trigger_trim: [[0; 2]; 2],
     };
@@ -1136,6 +1160,48 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool, bool), String> {
         }
         if out.eq_ignore_ascii_case("RightStickMouse") || out.eq_ignore_ascii_case("right_stick_mouse") {
             b.right_stick_mouse = single()?;
+            continue;
+        }
+        if out.eq_ignore_ascii_case("RadioWheel") || out.eq_ignore_ascii_case("radio_wheel") {
+            b.radio_wheel = single()?;
+            continue;
+        }
+        if out.eq_ignore_ascii_case("Walk") || out.eq_ignore_ascii_case("walk") {
+            b.walk = single()?;
+            continue;
+        }
+        if out.eq_ignore_ascii_case("WalkScale") || out.eq_ignore_ascii_case("walk_scale") {
+            b.walk_scale = input
+                .trim()
+                .parse::<f32>()
+                .ok()
+                .filter(|v| v.is_finite())
+                .map(|v| v.clamp(0.1, 1.0))
+                .ok_or_else(err)?;
+            continue;
+        }
+        if out.eq_ignore_ascii_case("LeftStickDrag") || out.eq_ignore_ascii_case("left_stick_drag") {
+            b.left_stick_drag = single()?;
+            continue;
+        }
+        if out.eq_ignore_ascii_case("RightStickDrag") || out.eq_ignore_ascii_case("right_stick_drag") {
+            has_actions = true;
+            b.right_stick_drag.clear();
+            if !is_unbound(input) {
+                b.right_stick_drag.extend(
+                    input.split(',').map(|k| key(k).ok_or_else(err)).collect::<Result<Vec<_>, _>>()?,
+                );
+            }
+            continue;
+        }
+        if out.eq_ignore_ascii_case("StickDragRange") || out.eq_ignore_ascii_case("stick_drag_range") {
+            b.stick_drag_range = input
+                .trim()
+                .parse::<f32>()
+                .ok()
+                .filter(|v| v.is_finite())
+                .map(|v| v.clamp(50.0, 5000.0))
+                .ok_or_else(err)?;
             continue;
         }
         let target_is_sprint = out.eq_ignore_ascii_case("Sprint");
@@ -1816,6 +1882,18 @@ pub(crate) fn format_binding(control_key: &str) -> String {
     if control_key.eq_ignore_ascii_case("RightStickMouse") {
         return fmt_one(b.right_stick_mouse);
     }
+    if control_key.eq_ignore_ascii_case("RadioWheel") {
+        return fmt_one(b.radio_wheel);
+    }
+    if control_key.eq_ignore_ascii_case("Walk") {
+        return fmt_one(b.walk);
+    }
+    if control_key.eq_ignore_ascii_case("LeftStickDrag") {
+        return fmt_one(b.left_stick_drag);
+    }
+    if control_key.eq_ignore_ascii_case("RightStickDrag") {
+        return fmt_list(&b.right_stick_drag);
+    }
     if let Some((_, bit)) = BUTTONS.iter().find(|(n, _)| n.eq_ignore_ascii_case(control_key)) {
         let vks: Vec<u8> = b.buttons.iter().filter(|&&(_, bt)| bt == *bit).map(|&(vk, _)| vk).collect();
         return fmt_list(&vks);
@@ -2023,6 +2101,9 @@ struct Mouse {
     pos_stick: [f32; 2],
     /// 0 = inactive, 1 = radial wheel, 2 = Alt right-stick, 3 = locked-camera minigame.
     pos_mode: u8,
+    /// Puzzle drag stick position while a drag key is held (`StickDragRange` to full).
+    drag_stick: [f32; 2],
+    drag_active: bool,
     last: Option<Instant>,
     last_motion: Option<Instant>,
     centered: bool,
@@ -2216,6 +2297,7 @@ fn eval_pad(
     // Ctrl stays reserved for leaning. Still yield to radial wheel and Quick Nav.
     let horn_active = driving_buttons && !quick_nav_held && b.horn != 0;
     let handbrake_active = driving_shortcuts && seat == Seat::Driver && b.handbrake != 0;
+    let radio_held = driving_buttons && !quick_nav_held && b.radio_wheel != 0 && held(b.radio_wheel);
     let piloting = flying && !quick_nav_held;
     let yaw_left_vk = if piloting { b.aircraft_yaw_left } else { 0 };
     let yaw_right_vk = if piloting { b.aircraft_yaw_right } else { 0 };
@@ -2253,8 +2335,9 @@ fn eval_pad(
         .iter()
         .filter(|&&(vk, bit)| {
             !(driving_buttons && lean_key(vk))
-                && !(horn_active && vk == b.horn)
-                && !(handbrake_active && vk == b.handbrake)
+            && !(horn_active && vk == b.horn)
+            && !(handbrake_active && vk == b.handbrake)
+            && !(radio_held && vk == b.radio_wheel)
                 && !(yaw_left_vk != 0 && vk == yaw_left_vk)
                 && !(yaw_right_vk != 0 && vk == yaw_right_vk)
                 && !(shoot_fallback_vk != 0 && vk == shoot_fallback_vk)
@@ -2266,12 +2349,19 @@ fn eval_pad(
     // Only purpose-specific vehicle actions follow the active layout. An
     // additional manual LS (e.g. nitro on Num2) remains a literal pad click.
     let mut vehicle_actions = 0;
-    let driving_key = |vk| (horn_active && vk == b.horn) || (handbrake_active && vk == b.handbrake);
+    let driving_key = |vk| {
+        (horn_active && vk == b.horn)
+            || (handbrake_active && vk == b.handbrake)
+            || (radio_held && vk == b.radio_wheel)
+    };
     if horn_active && held(b.horn) {
         vehicle_actions |= LEFT_STICK;
     }
     if handbrake_active && held(b.handbrake) {
         vehicle_actions |= A;
+    }
+    if radio_held {
+        vehicle_actions |= LEFT;
     }
     if yaw_left_vk != 0 && other_held(yaw_left_vk) {
         buttons |= X;
@@ -2390,7 +2480,11 @@ fn eval_pad(
     if in_world && b.focus.iter().copied().any(other_held) {
         buttons |= LEFT_STICK | RIGHT_STICK;
     }
-    let (left_x, left_y) = normalize_unit_circle(move_right - move_left, left_y);
+    let (mut left_x, mut left_y) = normalize_unit_circle(move_right - move_left, left_y);
+    if on_foot && b.walk != 0 && other_held(b.walk) {
+        left_x *= b.walk_scale;
+        left_y *= b.walk_scale;
+    }
     let (look_x, look_y) = normalize_unit_circle(look_right - look_left, look_up - look_down);
     PadState {
         buttons,
@@ -2533,9 +2627,47 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
         context == StickContext::Radio,
     );
     let positional_stick = pos_mode != 0;
-    crate::mouselook::set_stick_routed(native_eligible && positional_stick);
-    let native = native_eligible && !positional_stick;
+    let drag_left = camera_locked && b.left_stick_drag != 0 && held(b.left_stick_drag);
+    let drag_right = camera_locked && !drag_left && b.right_stick_drag.iter().any(|&vk| held(vk));
+    let drag_active = drag_left || drag_right;
+    crate::mouselook::set_stick_routed(native_eligible && (positional_stick || drag_active));
+    let native = native_eligible && !positional_stick && !drag_active;
     let elapsed = m.last.map_or(Duration::from_millis(8), |last| now.duration_since(last));
+    if drag_active {
+        if !m.drag_active {
+            m.drag_active = true;
+            m.drag_stick = [0.0; 2];
+            if crate::mouselook::installed() {
+                let _ = crate::mouselook::take_stick_delta();
+            }
+            m.centered = false;
+        }
+        let delta = if crate::mouselook::installed() {
+            crate::mouselook::take_stick_delta()
+        } else if elapsed >= Duration::from_millis(8) {
+            let displacement = recenter(hwnd, m.centered);
+            let d = if m.centered { displacement.unwrap_or_default() } else { [0, 0] };
+            m.centered = displacement.is_some();
+            m.last = Some(now);
+            d
+        } else {
+            [0, 0]
+        };
+        let scale = 1.0 / b.stick_drag_range.max(50.0);
+        let x = m.drag_stick[0] + delta[0] as f32 * scale;
+        let y = m.drag_stick[1] - delta[1] as f32 * scale;
+        let (x, y) = normalize_unit_circle(x, y);
+        m.drag_stick = [x, y];
+        m.velocity = [0.0; 2];
+        m.stick = [0.0; 2];
+        m.pos_stick = [0.0; 2];
+        m.pos_mode = 0;
+        m.last = Some(now);
+    } else {
+        if m.drag_active {
+            m.drag_active = false;
+            m.drag_stick = [0.0; 2];
+        }
     if native {
         m.velocity = [0.0; 2];
         m.stick = [0.0; 2];
@@ -2575,6 +2707,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
         m.centered = displacement.is_some();
         m.update_look(delta, now, elapsed, b.sensitivity);
         m.last = Some(now);
+    }
     }
 
     // A stalled camera or an unknown stick mapping cannot establish that
@@ -2631,7 +2764,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
     if gameplay && !mode.paired() {
         gameplay_controls.blocked_triggers = m.triggers.held_over;
     }
-    let pad = eval_pad(
+    let mut pad = eval_pad(
         b,
         held,
         keys,
@@ -2644,6 +2777,15 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
         m.stick,
         gameplay_controls,
     );
+    if drag_active {
+        if drag_left {
+            pad.left_x = m.drag_stick[0];
+            pad.left_y = m.drag_stick[1];
+        } else {
+            pad.right_x = m.drag_stick[0];
+            pad.right_y = m.drag_stick[1];
+        }
+    }
     Some(m.triggers.finish(pad, on_foot && !unlocked))
 }
 
@@ -4458,7 +4600,7 @@ mod tests {
         assert_eq!(keys(C::RightShoulder), [6]);
 
         let bumper = |text| {
-            let b = parse(text).unwrap();
+            let b = parse(&format!("RadioWheel = none\n{text}")).unwrap();
             let pad = eval_pad(
                 &b, |vk| vk == b'Q', &[], Seat::Driver, false, false,
                 UiMode::None, PadState::default(), 0, [0.0; 2], GameplayControls::default(),
@@ -4936,7 +5078,9 @@ mod tests {
             control_seat(pilot, true, false, StickContext::Minigame),
         ] {
             let pad = flight_pad(&b, &[b'W', 0xA0, 0xA2, b'G'], seat, UiMode::None);
-            assert_eq!((pad.right_trigger, pad.left_y, pad.buttons), (0.0, 1.0, A | LEFT_STICK));
+            // G is also the default Walk key on foot, shortening the left stick.
+            let left_y = if seat == Seat::None { b.walk_scale } else { 1.0 };
+            assert_eq!((pad.right_trigger, pad.left_y, pad.buttons), (0.0, left_y, A | LEFT_STICK));
         }
         let menu = flight_pad(&b, b"WG", pilot, UiMode::Menu);
         assert_eq!((menu.right_trigger, menu.left_y, menu.buttons), (0.0, 1.0, 0));
@@ -5232,5 +5376,50 @@ mod tests {
             GameplayControls::default(),
         );
         assert_eq!(off_aim_x.buttons & X, X);
+    }
+
+    #[test]
+    fn larpcity_extras_radio_walk_and_drag_parse_and_route() {
+        let b = parse(&format!(
+            "{DEFAULT_BINDINGS_INI}\nRadioWheel = Q\nWalk = G\nWalkScale = 0.5\nLeftStickDrag = Mouse4\nRightStickDrag = R, Mouse5\nStickDragRange = 800\n",
+        ))
+        .unwrap();
+        assert_eq!((b.radio_wheel, b.walk, b.left_stick_drag), (b'Q', b'G', 5));
+        assert_eq!(b.right_stick_drag, vec![b'R', 6]);
+        assert!((b.walk_scale - 0.5).abs() < 1e-6);
+        assert!((b.stick_drag_range - 800.0).abs() < 1e-6);
+        assert_eq!(format_binding("RadioWheel"), "Q");
+        assert_eq!(format_binding("Walk"), "G");
+        assert_eq!(format_binding("LeftStickDrag"), "Mouse4");
+        assert_eq!(format_binding("RightStickDrag"), "R, Mouse5");
+
+        // Q keeps RB on foot and opens the radio wheel / vehicle menu while driving.
+        let foot = eval_pad(
+            &b, |vk| vk == b'Q', &[ks(b'Q')], Seat::None, false, false,
+            UiMode::None, PadState::default(), 0, [0.0; 2], GameplayControls::default(),
+        );
+        assert_eq!(foot.buttons, RIGHT_SHOULDER);
+        let car = eval_pad(
+            &b, |vk| vk == b'Q', &[ks(b'Q')], Seat::Driver, false, false,
+            UiMode::None, PadState::default(), 0, [0.0; 2], GameplayControls::default(),
+        );
+        assert_eq!(car.buttons, LEFT);
+
+        // Walk shortens the left stick on foot, not in vehicles.
+        let walk = eval_pad(
+            &b, |vk| vk == b'W' || vk == b'G', &[ks(b'W'), ks(b'G')], Seat::None, false, false,
+            UiMode::None, PadState::default(), 0, [0.0; 2], GameplayControls::default(),
+        );
+        assert!((walk.left_y - 0.5).abs() < 1e-6);
+        let drive = eval_pad(
+            &b, |vk| vk == b'W' || vk == b'G', &[ks(b'W'), ks(b'G')], Seat::Driver, false, false,
+            UiMode::None, PadState::default(), 0, [0.0; 2], GameplayControls::default(),
+        );
+        assert!((drive.right_trigger - 1.0).abs() < 1e-6);
+
+        // Defaults include the LarpCity-style extras.
+        let stock = stock_bindings();
+        assert_eq!((stock.radio_wheel, stock.walk, stock.left_stick_drag), (b'Q', b'G', 5));
+        assert_eq!(stock.right_stick_drag, vec![b'R', 6]);
     }
 }
